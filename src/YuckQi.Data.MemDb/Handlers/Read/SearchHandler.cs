@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Handlers.Read.Abstract;
 using YuckQi.Data.MemDb.Filtering.Internal;
+using YuckQi.Data.MemDb.Internal;
 using YuckQi.Data.Sorting;
 using YuckQi.Domain.Entities.Abstract.Interfaces;
 using YuckQi.Domain.ValueObjects.Abstract.Interfaces;
@@ -39,7 +40,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDiction
 
         Volatile.Write(ref _pending, filter);
 
-        return [.. paged];
+        return [.. paged.Select(t => ObjectCopier.Copy(t))];
     }
 
     protected override Task<IReadOnlyCollection<TDomainEntity>> DoSearch(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope, CancellationToken cancellationToken)

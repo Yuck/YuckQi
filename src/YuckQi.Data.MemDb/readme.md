@@ -5,11 +5,31 @@ An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) f
 ## Key Types
 
 - **`CreationHandler`** &ndash; adds entities to the in-memory store
-- **`RevisionHandler`** &ndash; updates entities in-place
+- **`RevisionHandler`** &ndash; replaces stored entities
 - **`PhysicalDeletionHandler`** &ndash; removes entities from the store
-- **`RetrievalHandler`** &ndash; retrieves entities by identifier or filter criteria using compiled expression predicates
+- **`RetrievalHandler`** &ndash; retrieves entities by identifier, expression or filter criteria
 - **`SearchHandler`** &ndash; paginated search with filtering and sorting
-- **`UnitOfWork` / `UnitOfWork<TScope>`** &ndash; manages typed `ConcurrentDictionary` instances per entity type; `GetEntities<TDomainEntity, TIdentifier>()` provides direct access to the underlying store; changes are applied immediately and `SaveChanges()` / `SaveChanges(CancellationToken)` are no-ops (no transactional semantics)
+- **`UnitOfWork` / `UnitOfWork<TScope>`** &ndash; stages writes per entity type and applies them to the shared store on `SaveChanges`; `GetEntities<TDomainEntity, TIdentifier>()` returns the staged `ConcurrentDictionary` to construct handlers with
+
+## Behavior
+
+The handlers follow the other providers, so code that works against MemDb also works against a database:
+
+- Expressions passed to `RetrievalHandler` and `SearchHandler` are translated into filter criteria the same way as in the other providers. Only `&&`, comparisons between a member and a value, and `String.Contains` are supported; `||`, other method calls and comparisons between two members throw `NotSupportedException`.
+- Every handler throws `ArgumentNullException` for a `null` scope.
+- `Get` with an expression, filter criteria or an object throws `InvalidOperationException` when more than one entity matches, as Dapper, MongoDB and DynamoDB do. Entity Framework and RavenDB return the first match instead; use `GetList` when several entities can match.
+- Entities are copied when they are stored and when they are returned, so changing an entity after `Create`, `Revise` or a read does not change the store until it is passed to `Revise`. The copy is deep: nested objects, collections and arrays are copied, and references shared within one entity, including cycles, stay shared in the copy. Strings, delegates and `Type` instances are not copied. Objects that depend on their reference identity, such as dictionary keys that use reference equality, do not keep working in the copy.
+
+### Unit of Work
+
+`UnitOfWork` takes the shared store: a dictionary from each entity type to its `ConcurrentDictionary<TIdentifier, TDomainEntity>`. The first `GetEntities<TDomainEntity, TIdentifier>()` for an entity type copies that type's store into a staged `ConcurrentDictionary`, and later calls return the same one. Handlers constructed with it read and write the staged entities only.
+
+- `SaveChanges` applies the staged creations, revisions and deletions to the shared store, then reloads the staged entities from the shared store so that changes saved by other units of work become visible. Disposing without `SaveChanges` discards the staged writes.
+- When another unit of work saved an entity with an identifier this unit of work created, `SaveChanges` throws `CreationException` and applies nothing. Other conflicts are not detected: the last `SaveChanges` wins.
+- `GetEntities` and `SaveChanges` throw `ObjectDisposedException` after `Dispose`.
+- `GetEntities` throws `KeyNotFoundException` when the entity type is not in the store, and `InvalidCastException` naming the expected type when its store is not a `ConcurrentDictionary<TIdentifier, TDomainEntity>`.
+
+Handlers constructed with a `ConcurrentDictionary` directly, without a unit of work, write to it immediately.
 
 ## Filtering
 
@@ -30,6 +50,10 @@ Entities are stored by `Identifier`. `Create` throws `InvalidOperationException`
 
 Upgrading to 10.5.0:
 
+- `UnitOfWork` now stages writes: they reach the shared store on `SaveChanges` and are discarded on `Dispose`. Writes used to be applied immediately and `SaveChanges` did nothing. Call `SaveChanges` where the writes should be kept.
+- `UnitOfWork.GetEntities` returns the unit of work's staged `ConcurrentDictionary<TIdentifier, TDomainEntity>` instead of the shared store as an `IDictionary<TIdentifier, TDomainEntity>`, so it can be passed to the handler constructors without a cast, and requires `TIdentifier : notnull`. A store of the wrong type throws `InvalidCastException` with a message naming the expected type instead of a bare one.
+- `RetrievalHandler` now derives from `RetrievalHandlerBase`. `Get` and `GetList` with an expression throw `NotSupportedException` for predicates the other providers cannot translate, such as `||` or method calls other than `String.Contains`; they used to compile and run any expression. Every `RetrievalHandler` method now throws `ArgumentNullException` for a `null` scope, as `SearchHandler` and the write handlers did.
+- Entities are copied when stored and returned. Changing an entity after `Create` or after reading it used to change the store without `Revise`, and `Create` and `Revise` used to store the caller's instance.
 - `Create` with a value-type identifier left at its default now throws `InvalidOperationException`, as it does for `null`. The entity used to be stored under key `0` / `Guid.Empty`, and the next unset entity then failed with `CreationException`. Pass `allowDefaultIdentifier: true` to keep storing default identifiers.
 - Searches with several sort criteria now sort by the first criterion and break ties with the later ones. The last criterion used to be the primary sort.
 - Sorts on dotted paths such as `Address.City` now work; they used to throw `ArgumentException`. When an object along the path is `null`, such as an entity whose `Address` is `null`, the sort value is `null`, which sorts first when ascending and last when descending.

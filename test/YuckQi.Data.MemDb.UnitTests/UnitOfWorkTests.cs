@@ -1,6 +1,9 @@
 using System.Collections;
 using System.Collections.Concurrent;
 using NUnit.Framework;
+using YuckQi.Data.Exceptions;
+using YuckQi.Data.MemDb.Handlers.Read;
+using YuckQi.Data.MemDb.Handlers.Write;
 using YuckQi.Domain.Aspects.Abstract.Interfaces;
 using YuckQi.Domain.Entities.Abstract;
 
@@ -117,9 +120,221 @@ public class UnitOfWorkTests
         Assert.That(uow.Scope, Is.SameAs(scope));
     }
 
-    public record SurLaTable : DomainEntityBase<Int32>, ICreationMoment
+    [Test]
+    public void GetEntities_WithMistypedIdentifier_ThrowsDescriptiveInvalidCastException()
+    {
+        var entities = new Dictionary<Type, IDictionary>
+        {
+            { typeof(SurLaTable), new ConcurrentDictionary<Int64, SurLaTable>() }
+        };
+        var uow = new UnitOfWork<Object>(entities);
+
+        var exception = Assert.Throws<InvalidCastException>(() => uow.GetEntities<SurLaTable, Int32>());
+
+        Assert.That(exception.Message, Does.Contain("ConcurrentDictionary<Int32, SurLaTable>"));
+    }
+
+    [Test]
+    public void GetEntities_CalledTwice_ReturnsSameDictionary()
+    {
+        var uow = new UnitOfWork<Object>(CreateRegistry(new ConcurrentDictionary<Int32, SurLaTable>()));
+        var first = uow.GetEntities<SurLaTable, Int32>();
+        var second = uow.GetEntities<SurLaTable, Int32>();
+
+        Assert.That(second, Is.SameAs(first));
+    }
+
+    [Test]
+    public void GetEntities_ConstructsHandlersWithoutCasts()
+    {
+        var store = new ConcurrentDictionary<Int32, SurLaTable>();
+        var uow = new UnitOfWork<Object>(CreateRegistry(store));
+        var creator = new CreationHandler<SurLaTable, Int32, Object>(uow.GetEntities<SurLaTable, Int32>());
+        var retriever = new RetrievalHandler<SurLaTable, Int32, Object>(uow.GetEntities<SurLaTable, Int32>());
+
+        creator.Create(new SurLaTable { Identifier = 1, Name = "ABC" }, uow.Scope);
+
+        Assert.That(retriever.Get(1, uow.Scope)?.Name, Is.EqualTo("ABC"));
+    }
+
+    [Test]
+    public void Create_BeforeSaveChanges_IsNotInStore()
+    {
+        var store = new ConcurrentDictionary<Int32, SurLaTable>();
+        var uow = new UnitOfWork<Object>(CreateRegistry(store));
+        var creator = new CreationHandler<SurLaTable, Int32, Object>(uow.GetEntities<SurLaTable, Int32>());
+
+        creator.Create(new SurLaTable { Identifier = 1, Name = "ABC" }, uow.Scope);
+
+        Assert.That(store, Is.Empty);
+    }
+
+    [Test]
+    public void Dispose_WithoutSaveChanges_DiscardsWrites()
+    {
+        var store = new ConcurrentDictionary<Int32, SurLaTable>();
+        store.TryAdd(1, new SurLaTable { Identifier = 1, Name = "ABC" });
+        store.TryAdd(2, new SurLaTable { Identifier = 2, Name = "DEF" });
+
+        using (var uow = new UnitOfWork<Object>(CreateRegistry(store)))
+        {
+            var entities = uow.GetEntities<SurLaTable, Int32>();
+
+            new CreationHandler<SurLaTable, Int32, Object>(entities).Create(new SurLaTable { Identifier = 3, Name = "GHI" }, uow.Scope);
+            new RevisionHandler<SurLaTable, Int32, Object>(entities).Revise(new SurLaTable { Identifier = 1, Name = "Changed" }, uow.Scope);
+            new PhysicalDeletionHandler<SurLaTable, Int32, Object>(entities).Delete(new SurLaTable { Identifier = 2 }, uow.Scope);
+        }
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(store.Keys.Order(), Is.EqualTo(new[] { 1, 2 }));
+            Assert.That(store[1].Name, Is.EqualTo("ABC"));
+        }
+    }
+
+    [Test]
+    public void SaveChanges_AppliesCreationsRevisionsAndDeletions()
+    {
+        var store = new ConcurrentDictionary<Int32, SurLaTable>();
+        store.TryAdd(1, new SurLaTable { Identifier = 1, Name = "ABC" });
+        store.TryAdd(2, new SurLaTable { Identifier = 2, Name = "DEF" });
+
+        using (var uow = new UnitOfWork<Object>(CreateRegistry(store)))
+        {
+            var entities = uow.GetEntities<SurLaTable, Int32>();
+
+            new CreationHandler<SurLaTable, Int32, Object>(entities).Create(new SurLaTable { Identifier = 3, Name = "GHI" }, uow.Scope);
+            new RevisionHandler<SurLaTable, Int32, Object>(entities).Revise(new SurLaTable { Identifier = 1, Name = "Changed" }, uow.Scope);
+            new PhysicalDeletionHandler<SurLaTable, Int32, Object>(entities).Delete(new SurLaTable { Identifier = 2 }, uow.Scope);
+
+            uow.SaveChanges();
+        }
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(store.Keys.Order(), Is.EqualTo(new[] { 1, 3 }));
+            Assert.That(store[1].Name, Is.EqualTo("Changed"));
+            Assert.That(store[3].Name, Is.EqualTo("GHI"));
+        }
+    }
+
+    [Test]
+    public async Task SaveChanges_WithCancellationToken_AppliesWrites()
+    {
+        var store = new ConcurrentDictionary<Int32, SurLaTable>();
+        using var uow = new UnitOfWork<Object>(CreateRegistry(store));
+
+        new CreationHandler<SurLaTable, Int32, Object>(uow.GetEntities<SurLaTable, Int32>()).Create(new SurLaTable { Identifier = 1, Name = "ABC" }, uow.Scope);
+
+        await uow.SaveChanges(CancellationToken.None);
+
+        Assert.That(store.Keys, Is.EqualTo(new[] { 1 }));
+    }
+
+    [Test]
+    public void SaveChanges_ThenMoreWritesWithoutSaving_DiscardsOnlyLaterWrites()
+    {
+        var store = new ConcurrentDictionary<Int32, SurLaTable>();
+
+        using (var uow = new UnitOfWork<Object>(CreateRegistry(store)))
+        {
+            var creator = new CreationHandler<SurLaTable, Int32, Object>(uow.GetEntities<SurLaTable, Int32>());
+
+            creator.Create(new SurLaTable { Identifier = 1, Name = "ABC" }, uow.Scope);
+
+            uow.SaveChanges();
+
+            creator.Create(new SurLaTable { Identifier = 2, Name = "DEF" }, uow.Scope);
+        }
+
+        Assert.That(store.Keys, Is.EqualTo(new[] { 1 }));
+    }
+
+    [Test]
+    public void SaveChanges_ThenRead_SeesChangesCommittedByOtherUnits()
+    {
+        var store = new ConcurrentDictionary<Int32, SurLaTable>();
+        var registry = CreateRegistry(store);
+        using var first = new UnitOfWork<Object>(registry);
+        using var second = new UnitOfWork<Object>(registry);
+        var retriever = new RetrievalHandler<SurLaTable, Int32, Object>(first.GetEntities<SurLaTable, Int32>());
+
+        new CreationHandler<SurLaTable, Int32, Object>(second.GetEntities<SurLaTable, Int32>()).Create(new SurLaTable { Identifier = 1, Name = "ABC" }, second.Scope);
+
+        second.SaveChanges();
+
+        var before = retriever.Get(1, first.Scope);
+
+        first.SaveChanges();
+
+        var after = retriever.Get(1, first.Scope);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(before, Is.Null);
+            Assert.That(after?.Name, Is.EqualTo("ABC"));
+        }
+    }
+
+    [Test]
+    public void SaveChanges_WhenOtherUnitCreatedSameIdentifier_ThrowsCreationExceptionAndAppliesNothing()
+    {
+        var store = new ConcurrentDictionary<Int32, SurLaTable>();
+        var others = new ConcurrentDictionary<Int32, OtherTable>();
+        var registry = new Dictionary<Type, IDictionary> { { typeof(OtherTable), others }, { typeof(SurLaTable), store } };
+        using var first = new UnitOfWork<Object>(registry);
+        using var second = new UnitOfWork<Object>(registry);
+
+        new CreationHandler<OtherTable, Int32, Object>(first.GetEntities<OtherTable, Int32>()).Create(new OtherTable { Identifier = 9 }, first.Scope);
+        new CreationHandler<SurLaTable, Int32, Object>(first.GetEntities<SurLaTable, Int32>()).Create(new SurLaTable { Identifier = 1, Name = "First" }, first.Scope);
+        new CreationHandler<SurLaTable, Int32, Object>(second.GetEntities<SurLaTable, Int32>()).Create(new SurLaTable { Identifier = 1, Name = "Second" }, second.Scope);
+
+        second.SaveChanges();
+
+        Assert.Throws<CreationException<SurLaTable>>(() => first.SaveChanges());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(store[1].Name, Is.EqualTo("Second"));
+            Assert.That(others, Is.Empty);
+        }
+    }
+
+    [Test]
+    public void GetEntities_AfterDispose_ThrowsObjectDisposedException()
+    {
+        var uow = new UnitOfWork<Object>(CreateRegistry(new ConcurrentDictionary<Int32, SurLaTable>()));
+
+        uow.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => uow.GetEntities<SurLaTable, Int32>());
+    }
+
+    [Test]
+    public void SaveChanges_AfterDispose_ThrowsObjectDisposedException()
+    {
+        var uow = new UnitOfWork<Object>(CreateRegistry(new ConcurrentDictionary<Int32, SurLaTable>()));
+
+        uow.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => uow.SaveChanges());
+    }
+
+    private static Dictionary<Type, IDictionary> CreateRegistry(ConcurrentDictionary<Int32, SurLaTable> store)
+    {
+        return new Dictionary<Type, IDictionary> { { typeof(SurLaTable), store } };
+    }
+
+    public record OtherTable : DomainEntityBase<Int32>, ICreationMoment
     {
         public DateTimeOffset CreationMoment { get; set; }
+    }
+
+    public record SurLaTable : DomainEntityBase<Int32>, ICreationMoment, IRevisionMoment
+    {
+        public DateTimeOffset CreationMoment { get; set; }
+
+        public DateTimeOffset RevisionMoment { get; set; }
 
         public String Name { get; set; } = String.Empty;
     }

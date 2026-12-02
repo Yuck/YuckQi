@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using YuckQi.Data.Exceptions;
 using YuckQi.Data.Handlers.Write.Abstract;
 using YuckQi.Data.Handlers.Write.Options;
+using YuckQi.Data.MemDb.Internal;
 using YuckQi.Domain.Aspects.Abstract.Interfaces;
 using YuckQi.Domain.Entities.Abstract.Interfaces;
 
@@ -14,7 +15,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDicti
         if (! IsIdentifierSet(entity.Identifier))
             throw new InvalidOperationException("Entity identifier must be set.");
 
-        return entities.TryAdd(entity.Identifier, entity) ? entity.Identifier : throw new CreationException<TDomainEntity>();
+        return entities.TryAdd(entity.Identifier, ObjectCopier.Copy(entity)) ? entity.Identifier : throw new CreationException<TDomainEntity>();
     }
 
     protected override Task<TIdentifier?> DoCreate(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)

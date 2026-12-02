@@ -96,7 +96,7 @@ public class CreationHandlerTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(created.Identifier, Is.Zero);
-            Assert.That(entities[0], Is.SameAs(entity));
+            Assert.That(entities[0], Is.EqualTo(entity));
         }
     }
 
