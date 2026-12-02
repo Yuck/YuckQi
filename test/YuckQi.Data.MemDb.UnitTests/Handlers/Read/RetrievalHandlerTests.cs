@@ -354,6 +354,129 @@ public class RetrievalHandlerTests
         Assert.That(retrieved, Has.Count.EqualTo(1));
     }
 
+    [Test]
+    public void Get_ByExpression_ReturnsEntity()
+    {
+        var entities = new ConcurrentDictionary<Int32, SurLaTable>();
+        var creator = new CreationHandler<SurLaTable, Int32, Object>(entities);
+        var retriever = new RetrievalHandler<SurLaTable, Int32, Object>(entities);
+        var scope = new Object();
+        var name = "DEF";
+
+        creator.Create(new SurLaTable { Identifier = 1, Name = "ABC" }, scope);
+        creator.Create(new SurLaTable { Identifier = 2, Name = "DEF" }, scope);
+
+        var retrieved = retriever.Get(t => t.Name == name, scope);
+
+        Assert.That(retrieved?.Identifier, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void Get_ByExpression_WithOr_ThrowsNotSupportedException()
+    {
+        var entities = new ConcurrentDictionary<Int32, SurLaTable>();
+        var creator = new CreationHandler<SurLaTable, Int32, Object>(entities);
+        var retriever = new RetrievalHandler<SurLaTable, Int32, Object>(entities);
+        var scope = new Object();
+
+        creator.Create(new SurLaTable { Identifier = 1, Name = "ABC" }, scope);
+
+        Assert.Throws<NotSupportedException>(() => retriever.Get(t => t.Name == "ABC" || t.Name == "DEF", scope));
+    }
+
+    [Test]
+    public void GetList_ByExpression_WithMethodCall_ThrowsNotSupportedException()
+    {
+        var entities = new ConcurrentDictionary<Int32, SurLaTable>();
+        var creator = new CreationHandler<SurLaTable, Int32, Object>(entities);
+        var retriever = new RetrievalHandler<SurLaTable, Int32, Object>(entities);
+        var scope = new Object();
+
+        creator.Create(new SurLaTable { Identifier = 1, Name = "ABC" }, scope);
+
+        Assert.Throws<NotSupportedException>(() => retriever.GetList(t => t.Name.StartsWith("A"), scope));
+    }
+
+    [Test]
+    public void GetList_ByExpression_WithMemberOnBothSides_ThrowsNotSupportedException()
+    {
+        var entities = new ConcurrentDictionary<Int32, SurLaTable>();
+        var retriever = new RetrievalHandler<SurLaTable, Int32, Object>(entities);
+
+        Assert.Throws<NotSupportedException>(() => retriever.GetList(t => t.Name == t.Name, new Object()));
+    }
+
+    [Test]
+    public async Task GetList_ByExpression_Async_ReturnsMatchingEntities()
+    {
+        var entities = new ConcurrentDictionary<Int32, SurLaTable>();
+        var creator = new CreationHandler<SurLaTable, Int32, Object>(entities);
+        var retriever = new RetrievalHandler<SurLaTable, Int32, Object>(entities);
+        var scope = new Object();
+
+        creator.Create(new SurLaTable { Identifier = 1, Name = "ABC" }, scope);
+        creator.Create(new SurLaTable { Identifier = 2, Name = "DEF" }, scope);
+
+        var retrieved = await retriever.GetList(t => t.Identifier > 1, scope, CancellationToken.None);
+
+        Assert.That(retrieved.Select(t => t.Identifier), Is.EqualTo(new[] { 2 }));
+    }
+
+    [Test]
+    public void Get_ByExpression_WithMultipleMatches_ThrowsInvalidOperationException()
+    {
+        var entities = new ConcurrentDictionary<Int32, SurLaTable>();
+        var creator = new CreationHandler<SurLaTable, Int32, Object>(entities);
+        var retriever = new RetrievalHandler<SurLaTable, Int32, Object>(entities);
+        var scope = new Object();
+
+        creator.Create(new SurLaTable { Identifier = 1, Name = "ABC" }, scope);
+        creator.Create(new SurLaTable { Identifier = 2, Name = "ABC" }, scope);
+
+        Assert.Throws<InvalidOperationException>(() => retriever.Get(t => t.Name == "ABC", scope));
+    }
+
+    [Test]
+    public void Get_ByFilterCriteria_WithMultipleMatches_ThrowsInvalidOperationException()
+    {
+        var entities = new ConcurrentDictionary<Int32, SurLaTable>();
+        var creator = new CreationHandler<SurLaTable, Int32, Object>(entities);
+        var retriever = new RetrievalHandler<SurLaTable, Int32, Object>(entities);
+        var scope = new Object();
+
+        creator.Create(new SurLaTable { Identifier = 1, Name = "ABC" }, scope);
+        creator.Create(new SurLaTable { Identifier = 2, Name = "ABC" }, scope);
+
+        Assert.Throws<InvalidOperationException>(() => retriever.Get(new[] { new FilterCriteria("Name", "ABC") }, scope));
+    }
+
+    [Test]
+    public void Get_WithNullScope_ThrowsArgumentNullException()
+    {
+        var entities = new ConcurrentDictionary<Int32, SurLaTable>();
+        var retriever = new RetrievalHandler<SurLaTable, Int32, Object>(entities);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<ArgumentNullException>(() => retriever.Get(1, null));
+            Assert.Throws<ArgumentNullException>(() => retriever.Get(t => t.Name == "ABC", null));
+            Assert.Throws<ArgumentNullException>(() => retriever.Get(new[] { new FilterCriteria("Name", "ABC") }, null));
+            Assert.Throws<ArgumentNullException>(() => retriever.Get(new { Name = "ABC" }, null));
+            Assert.Throws<ArgumentNullException>(() => retriever.GetList(null));
+            Assert.Throws<ArgumentNullException>(() => retriever.GetList(t => t.Name == "ABC", null));
+            Assert.Throws<ArgumentNullException>(() => retriever.GetList(new { Name = "ABC" }, null));
+        }
+    }
+
+    [Test]
+    public void GetList_WithNullScope_Async_ThrowsArgumentNullException()
+    {
+        var entities = new ConcurrentDictionary<Int32, SurLaTable>();
+        var retriever = new RetrievalHandler<SurLaTable, Int32, Object>(entities);
+
+        Assert.Throws<ArgumentNullException>(() => retriever.GetList(scope: null, cancellationToken: CancellationToken.None));
+    }
+
     public record SurLaTable : DomainEntityBase<Int32>, ICreationMoment
     {
         public DateTimeOffset CreationMoment { get; set; }

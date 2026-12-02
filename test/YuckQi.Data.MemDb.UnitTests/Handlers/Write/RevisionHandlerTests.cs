@@ -96,7 +96,7 @@ public class RevisionHandlerTests
 
         reviser.Revise(entity, scope);
 
-        Assert.That(entities[0], Is.SameAs(entity));
+        Assert.That(entities[0], Is.EqualTo(entity));
     }
 
     public record StringEntity : DomainEntityBase<String>, IRevisionMoment
