@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Handlers.Read.Abstract;
-using YuckQi.Data.MemDb.Filtering.Extensions;
+using YuckQi.Data.MemDb.Filtering.Internal;
 using YuckQi.Data.Sorting;
 using YuckQi.Domain.Entities.Abstract.Interfaces;
 using YuckQi.Domain.ValueObjects.Abstract.Interfaces;
@@ -9,12 +9,18 @@ using YuckQi.Domain.ValueObjects.Extensions;
 
 namespace YuckQi.Data.MemDb.Handlers.Read;
 
-public class SearchHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDictionary<TIdentifier, TDomainEntity> entities) : SearchHandlerBase<TDomainEntity, TIdentifier, TScope?> where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier>
+public class SearchHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDictionary<TIdentifier, TDomainEntity> entities, StringComparison containsComparison) : SearchHandlerBase<TDomainEntity, TIdentifier, TScope?> where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier>
 {
+    private readonly StringComparison _containsComparison = Enum.IsDefined(containsComparison) ? containsComparison : throw new ArgumentOutOfRangeException(nameof(containsComparison));
+
+    private CompiledFilter<TDomainEntity>? _pending;
+
+    public SearchHandler(ConcurrentDictionary<TIdentifier, TDomainEntity> entities) : this(entities, StringComparison.OrdinalIgnoreCase) { }
+
     protected override Int32 DoCount(IReadOnlyCollection<FilterCriteria> parameters, TScope? scope)
     {
-        var entities = GetEntities(parameters);
-        var count = entities.Count();
+        var filter = TakePendingFilter(parameters);
+        var count = entities.Values.Count(filter.Predicate);
 
         return count;
     }
@@ -26,9 +32,12 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDiction
 
     protected override IReadOnlyCollection<TDomainEntity> DoSearch(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope)
     {
-        var entities = GetEntities(parameters);
-        var sorted = entities.AsQueryable().OrderBy(sort);
+        var filter = new CompiledFilter<TDomainEntity>(parameters, _containsComparison);
+        var filtered = entities.Values.Where(filter.Predicate);
+        var sorted = filtered.AsQueryable().OrderBy(sort);
         var paged = sorted.Skip(page.GetOffset()).Take(page.PageSize);
+
+        Volatile.Write(ref _pending, filter);
 
         return [.. paged];
     }
@@ -38,8 +47,12 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDiction
         return Task.FromResult(DoSearch(parameters, page, sort, scope));
     }
 
-    private IEnumerable<TDomainEntity> GetEntities(IReadOnlyCollection<FilterCriteria> parameters)
+    private CompiledFilter<TDomainEntity> TakePendingFilter(IReadOnlyCollection<FilterCriteria> parameters)
     {
-        return entities.Values.Where(entity => parameters.Select(t => t.ToExpression(entity)).All(t => t()));
+        var pending = Interlocked.Exchange(ref _pending, null);
+        if (pending is not null && pending.IsFor(parameters))
+            return pending;
+
+        return new CompiledFilter<TDomainEntity>(parameters, _containsComparison);
     }
 }
