@@ -3,13 +3,17 @@ using System.Linq.Expressions;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Filtering.Extensions;
 using YuckQi.Data.Handlers.Read.Abstract.Interfaces;
-using YuckQi.Data.MemDb.Filtering.Extensions;
+using YuckQi.Data.MemDb.Filtering.Internal.Extensions;
 using YuckQi.Domain.Entities.Abstract.Interfaces;
 
 namespace YuckQi.Data.MemDb.Handlers.Read;
 
-public class RetrievalHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDictionary<TIdentifier, TDomainEntity> entities) : IRetrievalHandler<TDomainEntity, TIdentifier, TScope?> where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier>
+public class RetrievalHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDictionary<TIdentifier, TDomainEntity> entities, StringComparison containsComparison) : IRetrievalHandler<TDomainEntity, TIdentifier, TScope?> where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier>
 {
+    private readonly StringComparison _containsComparison = Enum.IsDefined(containsComparison) ? containsComparison : throw new ArgumentOutOfRangeException(nameof(containsComparison));
+
+    public RetrievalHandler(ConcurrentDictionary<TIdentifier, TDomainEntity> entities) : this(entities, StringComparison.OrdinalIgnoreCase) { }
+
     public TDomainEntity? Get(TIdentifier identifier, TScope? scope)
     {
         return entities.TryGetValue(identifier, out var entity) ? entity : default;
@@ -127,6 +131,8 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDict
 
     private IEnumerable<TDomainEntity> GetEntities(IReadOnlyCollection<FilterCriteria> parameters)
     {
-        return entities.Values.Where(entity => parameters.Select(t => t.ToExpression(entity)).All(t => t()));
+        var predicate = parameters.ToPredicate<TDomainEntity>(_containsComparison);
+
+        return entities.Values.Where(predicate);
     }
 }
