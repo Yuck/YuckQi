@@ -4,6 +4,7 @@ using NUnit.Framework;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Sorting;
 using YuckQi.Data.Sql.Dapper.Filtering.Extensions;
+using YuckQi.Data.Sql.Dapper.Schema;
 using YuckQi.Domain.ValueObjects;
 using Annotations = System.ComponentModel.DataAnnotations.Schema;
 
@@ -18,7 +19,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Id", 1) };
         var sql = generator.GenerateCountQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select count(*) from \"SurLaTable\" where (\"Id\" = :p0);"));
+        Assert.That(sql, Is.EqualTo("select count(*) from \"SurLaTable\" where (\"Id\" = :p0)"));
     }
 
     [Test]
@@ -28,7 +29,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Id", 1) };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Id\" = :p0);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Id\" = :p0)"));
     }
 
     [Test]
@@ -40,7 +41,7 @@ public class SqlGeneratorTests
         var sort = new List<SortCriteria> { new("Name", SortOrder.Descending) };
         var sql = generator.GenerateSearchQuery(parameters, page, sort).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" = :p0) order by \"Name\" desc offset 50 rows fetch first 50 rows only;"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" = :p0) order by \"Name\" desc offset 50 rows fetch first 50 rows only"));
     }
 
     [Test]
@@ -50,7 +51,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", "Some Guy") };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" = :p0);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" = :p0)"));
     }
 
     [Test]
@@ -60,7 +61,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", null) };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" is null);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" is null)"));
     }
 
     [Test]
@@ -70,7 +71,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.NotEqual, "Some Guy") };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" != :p0);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" != :p0)"));
     }
 
     [Test]
@@ -80,7 +81,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.NotEqual, null) };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" is not null);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" is not null)"));
     }
 
     [Test]
@@ -90,7 +91,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.GreaterThan, 1234) };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" > :p0);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" > :p0)"));
     }
 
     [Test]
@@ -100,7 +101,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.GreaterThanOrEqual, 1234) };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" >= :p0);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" >= :p0)"));
     }
 
     [Test]
@@ -110,7 +111,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.LessThan, 1234) };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" < :p0);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" < :p0)"));
     }
 
     [Test]
@@ -120,7 +121,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.LessThanOrEqual, 1234) };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" <= :p0);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" <= :p0)"));
     }
 
     [Test]
@@ -130,7 +131,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.Contains, "Guy") };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (lower(\"Name\") like lower(:p0) escape '\\');"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (lower(\"Name\") like lower(:p0) escape '\\')"));
     }
 
     [Test]
@@ -149,7 +150,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.In, new[] { "Bill", "Billy", "Mac", "Buddy" }) };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" in (:p0_0,:p0_1,:p0_2,:p0_3));"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" in (:p0_0,:p0_1,:p0_2,:p0_3))"));
     }
 
     [Test]
@@ -159,7 +160,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.In, new String[] { }) };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" in (null));"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" in (null))"));
     }
 
     [Test]
@@ -207,7 +208,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("name", "Some Guy") };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" = :p0);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" = :p0)"));
     }
 
     [Test]
@@ -217,7 +218,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("DisplayName", "Some Guy") };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"display_name\" \"DisplayName\" from \"ColumnMapped\" where (\"display_name\" = :p0);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"display_name\" \"DisplayName\" from \"ColumnMapped\" where (\"display_name\" = :p0)"));
     }
 
     [Test]
@@ -227,7 +228,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("display_name", "Some Guy") };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"display_name\" \"DisplayName\" from \"ColumnMapped\" where (\"display_name\" = :p0);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"display_name\" \"DisplayName\" from \"ColumnMapped\" where (\"display_name\" = :p0)"));
     }
 
     [Test]
@@ -239,7 +240,7 @@ public class SqlGeneratorTests
         var sort = new List<SortCriteria> { new("DisplayName", SortOrder.Ascending) };
         var sql = generator.GenerateSearchQuery(parameters, page, sort).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"display_name\" \"DisplayName\" from \"ColumnMapped\" order by \"display_name\" offset 0 rows fetch first 10 rows only;"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"display_name\" \"DisplayName\" from \"ColumnMapped\" order by \"display_name\" offset 0 rows fetch first 10 rows only"));
     }
 
     [Test]
@@ -249,7 +250,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", "Some Guy") };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"odd\"\"name\" \"Name\" from \"QuotedColumn\" where (\"odd\"\"name\" = :p0);"));
+        Assert.That(sql, Is.EqualTo("select \"odd\"\"name\" \"Name\" from \"QuotedColumn\" where (\"odd\"\"name\" = :p0)"));
     }
 
     [Test]
@@ -259,7 +260,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Id", 1) };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\", \"Code\" from \"Unmapped\" where (\"Id\" = :p0);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\", \"Code\" from \"Unmapped\" where (\"Id\" = :p0)"));
     }
 
     [Test]
@@ -287,7 +288,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("DisplayName", "Some Guy") };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"display_name\" \"DisplayName\" from \"sales\".\"customers\" where (\"display_name\" = :p0);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"display_name\" \"DisplayName\" from \"sales\".\"customers\" where (\"display_name\" = :p0)"));
     }
 
     [Test]
@@ -297,7 +298,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Id", FilterOperation.GreaterThanOrEqual, 18), new FilterCriteria("Id", FilterOperation.LessThanOrEqual, 65) };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Id\" >= :p0) and (\"Id\" <= :p1);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Id\" >= :p0) and (\"Id\" <= :p1)"));
     }
 
     [Test]
@@ -307,7 +308,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.In, new[] { "Bill", "Mac" }), new FilterCriteria("Id", 1) };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" in (:p0_0,:p0_1)) and (\"Id\" = :p1);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" in (:p0_0,:p0_1)) and (\"Id\" = :p1)"));
     }
 
     [Test]
@@ -317,7 +318,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", null), new FilterCriteria("Id", 1) };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" is null) and (\"Id\" = :p1);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" is null) and (\"Id\" = :p1)"));
     }
 
     [Test]
@@ -361,7 +362,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Date", new DateTime(2026, 1, 1)), new FilterCriteria("Level", 3) };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Date\", \"Level\" from \"ReservedWord\" where (\"Date\" = :p0) and (\"Level\" = :p1);"));
+        Assert.That(sql, Is.EqualTo("select \"Date\", \"Level\" from \"ReservedWord\" where (\"Date\" = :p0) and (\"Level\" = :p1)"));
     }
 
     [Test]
@@ -373,7 +374,7 @@ public class SqlGeneratorTests
         var sort = new List<SortCriteria>();
         var sql = generator.GenerateSearchQuery(parameters, page, sort).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" order by \"Id\" offset 0 rows fetch first 10 rows only;"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" order by \"Id\" offset 0 rows fetch first 10 rows only"));
     }
 
     [Test]
@@ -385,7 +386,7 @@ public class SqlGeneratorTests
         var sort = new List<SortCriteria>();
         var sql = generator.GenerateSearchQuery(parameters, page, sort).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"TenantId\", \"record_code\" \"Code\", \"Id\" from \"Keyed\" order by \"TenantId\", \"record_code\" offset 0 rows fetch first 10 rows only;"));
+        Assert.That(sql, Is.EqualTo("select \"TenantId\", \"record_code\" \"Code\", \"Id\" from \"Keyed\" order by \"TenantId\", \"record_code\" offset 0 rows fetch first 10 rows only"));
     }
 
     [Test]
@@ -397,7 +398,7 @@ public class SqlGeneratorTests
         var sort = new List<SortCriteria>();
         var sql = generator.GenerateSearchQuery(parameters, page, sort).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"odd\"\"name\" \"Name\" from \"QuotedColumn\" offset 0 rows fetch first 10 rows only;"));
+        Assert.That(sql, Is.EqualTo("select \"odd\"\"name\" \"Name\" from \"QuotedColumn\" offset 0 rows fetch first 10 rows only"));
     }
 
     [Test]
@@ -409,7 +410,7 @@ public class SqlGeneratorTests
         var sort = new List<SortCriteria> { new("Id", SortOrder.Descending) };
         var sql = generator.GenerateSearchQuery(parameters, page, sort).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"TenantId\", \"record_code\" \"Code\", \"Id\" from \"Keyed\" order by \"Id\" desc offset 0 rows fetch first 10 rows only;"));
+        Assert.That(sql, Is.EqualTo("select \"TenantId\", \"record_code\" \"Code\", \"Id\" from \"Keyed\" order by \"Id\" desc offset 0 rows fetch first 10 rows only"));
     }
 
     [Test]
@@ -419,7 +420,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.In, new String?[] { null, "Bill", "Mac" }) };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" in (:p0_1,:p0_2) or \"Name\" is null);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" in (:p0_1,:p0_2) or \"Name\" is null)"));
     }
 
     [Test]
@@ -429,7 +430,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.In, new String?[] { null }) };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" is null);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" is null)"));
     }
 
     [Test]
@@ -446,6 +447,46 @@ public class SqlGeneratorTests
             Assert.That(bound, Is.EqualTo(new[] { "p0_0", "p0_2", "p2" }));
             Assert.That(referenced, Is.EqualTo(bound));
         });
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithFoldedCasing_FoldsTableSchemaAndColumnsButNotAliases()
+    {
+        var generator = new SqlGenerator<AnnotatedRecord>(IdentifierCasing.Fold);
+        var parameters = new[] { new FilterCriteria("DisplayName", "Some Guy") };
+        var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Is.EqualTo("select \"ID\", \"DISPLAY_NAME\" \"DisplayName\" from \"SALES\".\"CUSTOMERS\" where (\"DISPLAY_NAME\" = :p0)"));
+    }
+
+    [Test]
+    public void GenerateCountQuery_WithFoldedCasing_FoldsIdentifiers()
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>(IdentifierCasing.Fold);
+        var parameters = new[] { new FilterCriteria("Name", "Some Guy") };
+        var sql = generator.GenerateCountQuery(parameters).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Is.EqualTo("select count(*) from \"SURLATABLE\" where (\"NAME\" = :p0)"));
+    }
+
+    [Test]
+    public void GenerateSearchQuery_WithFoldedCasing_FoldsKeyOrdering()
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>(IdentifierCasing.Fold);
+        var parameters = new[] { new FilterCriteria("Name", "Some Guy") };
+        var sql = generator.GenerateSearchQuery(parameters, new Page(1, 10), []).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Is.EqualTo("select \"ID\", \"NAME\" from \"SURLATABLE\" where (\"NAME\" = :p0) order by \"ID\" offset 0 rows fetch first 10 rows only"));
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithPreservedCasing_QuotesNamesAsWritten()
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>(IdentifierCasing.Preserve);
+        var parameters = new[] { new FilterCriteria("Id", 1) };
+        var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Id\" = :p0)"));
     }
 
     [Table("SurLaTable")]

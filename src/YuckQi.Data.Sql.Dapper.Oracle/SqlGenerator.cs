@@ -9,14 +9,14 @@ using YuckQi.Domain.ValueObjects.Extensions;
 
 namespace YuckQi.Data.Sql.Dapper.Oracle;
 
-public class SqlGenerator<TRecord> : ISqlGenerator
+public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Preserve) : ISqlGenerator
 {
     public String GenerateCountQuery(IReadOnlyCollection<FilterCriteria> parameters)
     {
         var select = "select count(*)";
         var from = BuildFromSql();
         var where = BuildWhereSql(parameters);
-        var sql = $"{CombineSql(select, from, where)};";
+        var sql = CombineSql(select, from, where);
 
         return sql;
     }
@@ -28,7 +28,7 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         var select = $"select {columns}";
         var from = BuildFromSql();
         var where = BuildWhereSql(parameters);
-        var sql = $"{CombineSql(select, from, where)};";
+        var sql = CombineSql(select, from, where);
 
         return sql;
     }
@@ -42,17 +42,17 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         var where = BuildWhereSql(parameters);
         var order = BuildOrderSql(sort);
         var limit = $"offset {page.GetOffset()} rows fetch first {page.PageSize} rows only";
-        var sql = $"{CombineSql(select, from, where, order, limit)};";
+        var sql = CombineSql(select, from, where, order, limit);
 
         return sql;
     }
 
-    private static String BuildColumnSql(String fieldName)
+    private String BuildColumnSql(String fieldName)
     {
         return QuoteIdentifier(RecordSchema<TRecord>.GetColumnName(fieldName));
     }
 
-    private static String BuildColumnsSql()
+    private String BuildColumnsSql()
     {
         var columns = String.Join(", ", RecordSchema<TRecord>.SelectableProperties.Select(t =>
         {
@@ -60,7 +60,7 @@ public class SqlGenerator<TRecord> : ISqlGenerator
 
             return column == t.Name
                        ? QuoteIdentifier(t.Name)
-                       : $"{QuoteIdentifier(column)} {QuoteIdentifier(t.Name)}";
+                       : $"{QuoteIdentifier(column)} {Quote(t.Name)}";
         }));
 
         return columns;
@@ -81,7 +81,7 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         };
     }
 
-    private static String BuildFilterSql(FilterCriteria criteria, Int32 index)
+    private String BuildFilterSql(FilterCriteria criteria, Int32 index)
     {
         var column = BuildColumnSql(criteria.FieldName);
 
@@ -100,7 +100,7 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         return $"({column} {comparison} {parameter})";
     }
 
-    private static String BuildFromSql()
+    private String BuildFromSql()
     {
         var table = QuoteIdentifier(RecordSchema<TRecord>.TableName);
         var schema = RecordSchema<TRecord>.SchemaName;
@@ -122,7 +122,7 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         return $"({column} in ({set}) or {column} is null)";
     }
 
-    private static String BuildOrderSql(IEnumerable<SortCriteria> sort)
+    private String BuildOrderSql(IEnumerable<SortCriteria> sort)
     {
         var sorting = String.Join(", ", sort.Select(t => $"{BuildColumnSql(t.Expression)}{(t.Order == SortOrder.Descending ? " desc" : String.Empty)}"));
         if (! String.IsNullOrWhiteSpace(sorting))
@@ -140,7 +140,7 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         return $":{name}";
     }
 
-    private static String BuildWhereSql(IEnumerable<FilterCriteria>? parameters)
+    private String BuildWhereSql(IEnumerable<FilterCriteria>? parameters)
     {
         var filter = String.Join(" and ", parameters?.Select(BuildFilterSql) ?? []);
         var where = $"{(String.IsNullOrWhiteSpace(filter) ? String.Empty : $"where {filter}")}";
@@ -153,8 +153,15 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         return String.Join(Environment.NewLine, fragments.Where(t => ! String.IsNullOrWhiteSpace(t)));
     }
 
-    private static String QuoteIdentifier(String identifier)
+    private static String Quote(String identifier)
     {
         return $"\"{identifier.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+    }
+
+    private String QuoteIdentifier(String identifier)
+    {
+        var name = casing == IdentifierCasing.Fold ? identifier.ToUpperInvariant() : identifier;
+
+        return Quote(name);
     }
 }

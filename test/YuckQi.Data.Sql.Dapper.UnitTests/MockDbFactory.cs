@@ -7,9 +7,9 @@ namespace YuckQi.Data.Sql.Dapper.UnitTests;
 
 internal static class MockDbFactory
 {
-    public static IDbTransaction CreateTransaction(ICollection<String>? commandTexts = null)
+    public static IDbTransaction CreateTransaction(ICollection<String>? commandTexts = null, ICollection<DbParameter>? boundParameters = null)
     {
-        var connection = CreateConnection(commandTexts);
+        var connection = CreateConnection(commandTexts, boundParameters);
         var transaction = new Mock<DbTransaction>();
 
         transaction.Protected().SetupGet<DbConnection>("DbConnection").Returns(connection);
@@ -18,7 +18,7 @@ internal static class MockDbFactory
         return transaction.Object;
     }
 
-    public static DbConnection CreateConnection(ICollection<String>? commandTexts = null)
+    public static DbConnection CreateConnection(ICollection<String>? commandTexts = null, ICollection<DbParameter>? boundParameters = null)
     {
         var connection = new Mock<DbConnection>();
 
@@ -28,12 +28,12 @@ internal static class MockDbFactory
         connection.Setup(t => t.ServerVersion).Returns("1.0");
         connection.Protected()
                   .Setup<DbCommand>("CreateDbCommand")
-                  .Returns(() => CreateCommand(commandTexts));
+                  .Returns(() => CreateCommand(commandTexts, boundParameters));
 
         return connection.Object;
     }
 
-    private static DbCommand CreateCommand(ICollection<String>? commandTexts)
+    private static DbCommand CreateCommand(ICollection<String>? commandTexts, ICollection<DbParameter>? boundParameters)
     {
         var parameters = new List<DbParameter>();
         var parameterCollection = new Mock<DbParameterCollection>();
@@ -76,6 +76,9 @@ internal static class MockDbFactory
         void Record()
         {
             commandTexts?.Add(command.Object.CommandText);
+
+            foreach (var parameter in parameters)
+                boundParameters?.Add(parameter);
         }
     }
 

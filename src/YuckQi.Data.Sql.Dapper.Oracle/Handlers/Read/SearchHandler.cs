@@ -1,7 +1,6 @@
 using System.Data;
 using YuckQi.Data.Sql.Dapper.Abstract.Interfaces;
 using YuckQi.Data.Sql.Dapper.Handlers.Read.Abstract;
-using YuckQi.Data.Sql.Dapper.Oracle.Internal;
 using YuckQi.Domain.Entities.Abstract.Interfaces;
 using YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces;
 
@@ -11,12 +10,12 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope>(ISqlGenerator sql
 {
     public SearchHandler() : this(new SqlGenerator<TDomainEntity>()) { }
 
-    public SearchHandler(ISqlGenerator sqlGenerator) : this(sqlGenerator, DbTypeMap.Default) { }
+    public SearchHandler(ISqlGenerator sqlGenerator) : this(sqlGenerator, DbTypes.Default) { }
 }
 
 public class SearchHandler<TDomainEntity, TIdentifier, TScope, TRecord>(ISqlGenerator sqlGenerator, IReadOnlyDictionary<Type, DbType> dbTypeMap, IMapper? mapper = null) : SearchHandlerBase<TDomainEntity, TIdentifier, TScope?, TRecord>(sqlGenerator, dbTypeMap, mapper) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IDbTransaction?
 {
     public SearchHandler(IMapper mapper) : this(new SqlGenerator<TRecord>(), mapper) { }
 
-    public SearchHandler(ISqlGenerator sqlGenerator, IMapper mapper) : this(sqlGenerator, DbTypeMap.Default, mapper) { }
+    public SearchHandler(ISqlGenerator sqlGenerator, IMapper mapper) : this(sqlGenerator, DbTypes.Default, mapper) { }
 }

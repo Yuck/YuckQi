@@ -5,6 +5,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\YuckQi.Data.Sql.Dapper.UnitTests\MockDbFactory.cs" Link="MockDbFactory.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\YuckQi.Data.Sql.Dapper.Oracle\YuckQi.Data.Sql.Dapper.Oracle.csproj" />
   </ItemGroup>
 
