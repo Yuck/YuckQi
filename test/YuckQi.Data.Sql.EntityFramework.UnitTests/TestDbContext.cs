@@ -36,7 +36,7 @@ internal class TestDbContext(DbContextOptions<TestDbContext> options) : DbContex
 
 internal class SurLaTableRecord : IDomainEntity<Int32>, ICreationMoment, IRevisionMoment
 {
-    public DateTimeOffset CreationMoment { get; set; }
+    public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
     public Int32 Id { get; set; }
 
@@ -44,5 +44,5 @@ internal class SurLaTableRecord : IDomainEntity<Int32>, ICreationMoment, IRevisi
 
     public String Name { get; set; } = String.Empty;
 
-    public DateTimeOffset RevisionMoment { get; set; }
+    public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
 }

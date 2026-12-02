@@ -171,6 +171,6 @@ public class LogicalDeletionHandlerTests
 
         public DateTimeOffset? DeletionMoment { get; set; }
 
-        public DateTimeOffset RevisionMoment { get; set; }
+        public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
     }
 }

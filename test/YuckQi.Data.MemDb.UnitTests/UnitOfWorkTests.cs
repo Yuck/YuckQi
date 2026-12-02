@@ -327,14 +327,14 @@ public class UnitOfWorkTests
 
     public record OtherTable : DomainEntityBase<Int32>, ICreationMoment
     {
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
     }
 
     public record SurLaTable : DomainEntityBase<Int32>, ICreationMoment, IRevisionMoment
     {
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
-        public DateTimeOffset RevisionMoment { get; set; }
+        public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         public String Name { get; set; } = String.Empty;
     }

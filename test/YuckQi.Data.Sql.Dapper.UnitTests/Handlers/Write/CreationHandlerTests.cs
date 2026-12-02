@@ -73,7 +73,7 @@ public class CreationHandlerTests
     [Table("SurLaTable")]
     public record SurLaTableEntity : DomainEntityBase<Int32>, ICreationMoment
     {
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         [Key]
         public Int32 Id { get => Identifier; set => Identifier = value; }

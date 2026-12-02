@@ -264,7 +264,7 @@ public class TemporalScaffoldTests
     [Table("Schedule")]
     public record ScheduleRecord : DomainEntityBase<Int32>, ICreationMoment, IRevisionMoment
     {
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         public Int32 DaysOfWeekMask { get; set; }
 
@@ -277,7 +277,7 @@ public class TemporalScaffoldTests
         [Key]
         public Int32 Id { get => Identifier; set => Identifier = value; }
 
-        public DateTimeOffset RevisionMoment { get; set; }
+        public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         public TimeOnly StartLocalTime { get; set; }
     }
@@ -290,13 +290,13 @@ public class TemporalScaffoldTests
         [Key]
         public Int32 Id { get => Identifier; set => Identifier = value; }
 
-        public DateTimeOffset RevisionMoment { get; set; }
+        public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
     }
 
     [Table("RebuiltInsertCache")]
     public record RebuiltInsertCacheRecord : DomainEntityBase<Int32>, ICreationMoment
     {
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         public DateOnly Day { get; set; }
 
@@ -312,13 +312,13 @@ public class TemporalScaffoldTests
         [Key]
         public Int32 Id { get => Identifier; set => Identifier = value; }
 
-        public DateTimeOffset RevisionMoment { get; set; }
+        public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
     }
 
     [Table("Collision")]
     public record CollisionRecord : DomainEntityBase<Int32>, ICreationMoment, IRevisionMoment
     {
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         public DateOnly Day { get; set; }
 
@@ -328,13 +328,13 @@ public class TemporalScaffoldTests
         [Column("Day")]
         public DateTime LegacyDay { get; set; }
 
-        public DateTimeOffset RevisionMoment { get; set; }
+        public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
     }
 
     [Table("WarmCache")]
     public record WarmCacheRecord : DomainEntityBase<Int32>, ICreationMoment
     {
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         public DateOnly Day { get; set; }
 
@@ -348,7 +348,7 @@ public class TemporalScaffoldTests
         [Column("custom_column")]
         public DateOnly Custom { get; set; }
 
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         [Editable(true)]
         public DateOnly Editable { get; set; }
@@ -370,7 +370,7 @@ public class TemporalScaffoldTests
         [ReadOnly(true)]
         public TimeOnly ReadOnly { get; set; }
 
-        public DateTimeOffset RevisionMoment { get; set; }
+        public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         [IgnoreUpdate]
         public DateOnly? UpdateIgnored { get; set; }
@@ -385,7 +385,7 @@ public class TemporalScaffoldTests
         [Column("custom_column")]
         public DateTime Custom { get; set; }
 
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         [Editable(true)]
         public DateTime Editable { get; set; }
@@ -407,7 +407,7 @@ public class TemporalScaffoldTests
         [ReadOnly(true)]
         public DateTime ReadOnly { get; set; }
 
-        public DateTimeOffset RevisionMoment { get; set; }
+        public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         [IgnoreUpdate]
         public DateTime? UpdateIgnored { get; set; }

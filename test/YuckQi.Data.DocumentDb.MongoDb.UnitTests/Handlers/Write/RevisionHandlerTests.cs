@@ -137,7 +137,7 @@ public class RevisionHandlerTests
 
         var result = handler.Revise(entity, scope.Object);
 
-        Assert.That(result.RevisionMoment, Is.Not.EqualTo(default(DateTimeOffset)));
+        Assert.That(result.RevisionMoment, Is.GreaterThan(DateTimeOffset.UnixEpoch));
     }
 
     private static Mock<IClientSessionHandle> CreateMockScope(Int64 modifiedCount, Int64 matchedCount)
@@ -171,6 +171,6 @@ public class RevisionHandlerTests
 
         public String Name { get; set; } = String.Empty;
 
-        public DateTimeOffset RevisionMoment { get; set; }
+        public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
     }
 }

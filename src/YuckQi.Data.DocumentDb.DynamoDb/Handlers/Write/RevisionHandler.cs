@@ -15,9 +15,9 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
     {
         ArgumentNullException.ThrowIfNull(scope);
 
+        var list = entities.Select(PreProcess).ToList();
         var table = scope.GetTargetTable<TDocument>();
         var batch = table.CreateBatchWrite();
-        var list = entities.ToList();
         var documents = list.Select(MapToData);
 
         foreach (var document in documents)
@@ -32,9 +32,9 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
     {
         ArgumentNullException.ThrowIfNull(scope);
 
+        var list = entities.Select(PreProcess).ToList();
         var table = scope.GetTargetTable<TDocument>();
         var batch = table.CreateBatchWrite();
-        var list = entities.ToList();
         var documents = list.Select(MapToData);
 
         foreach (var document in documents)

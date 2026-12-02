@@ -5,7 +5,7 @@ namespace YuckQi.Data.Sql.EntityFramework.UnitTests;
 
 internal class ManualKeyRecord : IDomainEntity<Int32>, ICreationMoment
 {
-    public DateTimeOffset CreationMoment { get; set; }
+    public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
     public Int32 Id { get; set; }
 

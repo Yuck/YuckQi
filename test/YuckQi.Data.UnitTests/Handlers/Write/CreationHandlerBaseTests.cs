@@ -229,6 +229,98 @@ public class CreationHandlerBaseTests
         Assert.That(created.Select(entity => entity.Identifier), Is.EqualTo(new[] { explicitIdentifier, factory }));
     }
 
+    [Test]
+    public void Create_WhenCreationMomentUnset_ThrowsArgumentExceptionWithoutWriting()
+    {
+        var handler = new CountingCreationHandler();
+        var entity = new Int32Entity { CreationMoment = default };
+
+        var exception = Assert.Throws<ArgumentException>(() => handler.Create(entity, new Object()));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exception.Message, Does.Contain(nameof(ICreationMoment.CreationMoment)).And.Contain(nameof(Int32Entity)).And.Contain(nameof(CreationOptions<Int32>.CreationMomentAssignment)));
+            Assert.That(handler.Calls, Is.Zero);
+        }
+    }
+
+    [Test]
+    public async Task Create_Async_WhenCreationMomentUnset_ThrowsArgumentExceptionWithoutWriting()
+    {
+        var handler = new CountingCreationHandler();
+        var entity = new Int32Entity { CreationMoment = default };
+
+        await Assert.ThrowsAsync<ArgumentException>(async () => await handler.Create(entity, new Object(), CancellationToken.None));
+        Assert.That(handler.Calls, Is.Zero);
+    }
+
+    [Test]
+    public void Create_WhenCreationMomentIsMinValueWithNegativeOffset_ThrowsArgumentException()
+    {
+        var handler = new CountingCreationHandler();
+        var entity = new Int32Entity { CreationMoment = new DateTimeOffset(DateTime.MinValue, TimeSpan.FromHours(-5)) };
+
+        Assert.Throws<ArgumentException>(() => handler.Create(entity, new Object()));
+        Assert.That(handler.Calls, Is.Zero);
+    }
+
+    [Test]
+    public void Create_WhenCreationMomentUnset_LeavesIdentifierUnassigned()
+    {
+        var handler = new EchoCreationHandler<GuidEntity, Guid>(new CreationOptions<Guid>(Guid.NewGuid));
+        var entity = new GuidEntity { CreationMoment = default };
+
+        Assert.Throws<ArgumentException>(() => handler.Create(entity, new Object()));
+        Assert.That(entity.Identifier, Is.EqualTo(Guid.Empty));
+    }
+
+    [Test]
+    public void Create_WhenCreationMomentUnsetWithAutoAssignment_AssignsCreationMoment()
+    {
+        var before = DateTimeOffset.UtcNow;
+        var handler = new EchoCreationHandler<Int32Entity, Int32>(new CreationOptions<Int32>(() => 1, PropertyHandling.Auto));
+        var entity = new Int32Entity { CreationMoment = default };
+
+        var created = handler.Create(entity, new Object());
+
+        Assert.That(created.CreationMoment, Is.GreaterThanOrEqualTo(before));
+    }
+
+    [Test]
+    public void Create_WhenCreationMomentSet_PreservesCreationMoment()
+    {
+        var moment = new DateTimeOffset(2024, 5, 6, 7, 8, 9, TimeSpan.Zero);
+        var handler = new EchoCreationHandler<Int32Entity, Int32>(new CreationOptions<Int32>(() => 1));
+        var entity = new Int32Entity { CreationMoment = moment };
+
+        var created = handler.Create(entity, new Object());
+
+        Assert.That(created.CreationMoment, Is.EqualTo(moment));
+    }
+
+    [Test]
+    public void Create_WhenRevisionMomentUnset_ThrowsArgumentException()
+    {
+        var handler = new EchoCreationHandler<RevisedEntity, Int32>(new CreationOptions<Int32>(() => 1, PropertyHandling.Auto));
+        var entity = new RevisedEntity { RevisionMoment = default };
+
+        var exception = Assert.Throws<ArgumentException>(() => handler.Create(entity, new Object()));
+
+        Assert.That(exception.Message, Does.Contain(nameof(IRevisionMoment.RevisionMoment)).And.Contain(nameof(CreationOptions<Int32>.RevisionMomentAssignment)));
+    }
+
+    [Test]
+    public void Create_WhenRevisionMomentUnsetWithAutoAssignment_AssignsRevisionMomentFromCreationMoment()
+    {
+        var moment = new DateTimeOffset(2024, 5, 6, 7, 8, 9, TimeSpan.Zero);
+        var handler = new EchoCreationHandler<RevisedEntity, Int32>(new CreationOptions<Int32>(() => 1, revisionMomentAssignment: PropertyHandling.Auto));
+        var entity = new RevisedEntity { CreationMoment = moment, RevisionMoment = default };
+
+        var created = handler.Create(entity, new Object());
+
+        Assert.That(created.RevisionMoment, Is.EqualTo(moment));
+    }
+
     private class CountingCreationHandler() : CreationHandlerBase<Int32Entity, Int32, Object>
     {
         private Int32 _concurrency;
@@ -288,16 +380,23 @@ public class CreationHandlerBaseTests
 
     public record GuidEntity : DomainEntityBase<Guid>, ICreationMoment
     {
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
     }
 
     public record Int32Entity : DomainEntityBase<Int32>, ICreationMoment
     {
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
+    }
+
+    public record RevisedEntity : DomainEntityBase<Int32>, ICreationMoment, IRevisionMoment
+    {
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
+
+        public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
     }
 
     public record StringEntity : DomainEntityBase<String>, ICreationMoment
     {
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
     }
 }
