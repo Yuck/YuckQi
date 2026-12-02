@@ -97,14 +97,14 @@ public class CreationHandlerTests
 
     public record Int32Document : DomainEntityBase<Int32>, ICreationMoment
     {
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         public Int32 Id { get; set; }
     }
 
     public record StringDocument : DomainEntityBase<String>, ICreationMoment
     {
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         public String? Id { get; set; }
     }

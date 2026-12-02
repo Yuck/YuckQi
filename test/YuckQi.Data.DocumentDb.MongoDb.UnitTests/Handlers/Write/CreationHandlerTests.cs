@@ -164,7 +164,21 @@ public class CreationHandlerTests
 
         var result = handler.Create(entity, scope.Object);
 
-        Assert.That(result.CreationMoment, Is.Not.EqualTo(default(DateTimeOffset)));
+        Assert.That(result.CreationMoment, Is.GreaterThan(DateTimeOffset.UnixEpoch));
+    }
+
+    [Test]
+    public void Create_Batch_WithUnsetCreationMoment_ThrowsArgumentExceptionWithoutInserting()
+    {
+        var collection = new Mock<IMongoCollection<SurLaTableDocument>>();
+        var scope = CreateMockScope(collection);
+        var counter = 0;
+        var handler = new CreationHandler<SurLaTableDocument, Int32, IClientSessionHandle>(new CreationOptions<Int32>(identifierFactory: () => ++counter));
+        var entities = new[] { new SurLaTableDocument { Name = "ABC" }, new SurLaTableDocument { Name = "DEF", CreationMoment = default } };
+
+        Assert.Throws<ArgumentException>(() => handler.Create(entities, scope.Object));
+
+        collection.Verify(t => t.InsertMany(It.IsAny<IClientSessionHandle>(), It.IsAny<IEnumerable<SurLaTableDocument>>(), It.IsAny<InsertManyOptions>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private static Mock<IClientSessionHandle> CreateMockScope()
@@ -189,7 +203,7 @@ public class CreationHandlerTests
     [Collection("TestCollection")]
     public class SurLaTableDocument : IDomainEntity<Int32>, ICreationMoment
     {
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         [BsonId] public Int32 Identifier { get; set; }
 

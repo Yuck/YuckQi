@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using YuckQi.Data.Handlers.Write.Abstract;
+using YuckQi.Data.Handlers.Write.Options;
 using YuckQi.Domain.Aspects.Abstract.Interfaces;
 using YuckQi.Domain.Entities.Abstract;
 
@@ -55,7 +56,66 @@ public class RevisionHandlerBaseTests
         Assert.That(handler.Calls, Is.Zero);
     }
 
-    private class CountingRevisionHandler() : RevisionHandlerBase<SurLaTable, Int32, Object>
+    [Test]
+    public void Revise_WhenRevisionMomentUnset_ThrowsArgumentExceptionWithoutWriting()
+    {
+        var handler = new CountingRevisionHandler();
+        var entity = new SurLaTable { Identifier = 1, RevisionMoment = default };
+
+        var exception = Assert.Throws<ArgumentException>(() => handler.Revise(entity, new Object()));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exception.Message, Does.Contain(nameof(IRevisionMoment.RevisionMoment)).And.Contain(nameof(SurLaTable)).And.Contain(nameof(RevisionOptions.RevisionMomentAssignment)));
+            Assert.That(handler.Calls, Is.Zero);
+        }
+    }
+
+    [Test]
+    public async Task Revise_Async_WhenRevisionMomentUnset_ThrowsArgumentExceptionWithoutWriting()
+    {
+        var handler = new CountingRevisionHandler();
+        var entity = new SurLaTable { Identifier = 1, RevisionMoment = default };
+
+        await Assert.ThrowsAsync<ArgumentException>(async () => await handler.Revise(entity, new Object(), CancellationToken.None));
+        Assert.That(handler.Calls, Is.Zero);
+    }
+
+    [Test]
+    public void Revise_WhenRevisionMomentIsMinValueWithNegativeOffset_ThrowsArgumentException()
+    {
+        var handler = new CountingRevisionHandler();
+        var entity = new SurLaTable { Identifier = 1, RevisionMoment = new DateTimeOffset(DateTime.MinValue, TimeSpan.FromHours(-12)) };
+
+        Assert.Throws<ArgumentException>(() => handler.Revise(entity, new Object()));
+        Assert.That(handler.Calls, Is.Zero);
+    }
+
+    [Test]
+    public void Revise_WhenRevisionMomentUnsetWithAutoAssignment_AssignsRevisionMoment()
+    {
+        var before = DateTimeOffset.UtcNow;
+        var handler = new CountingRevisionHandler(new RevisionOptions(PropertyHandling.Auto));
+        var entity = new SurLaTable { Identifier = 1, RevisionMoment = default };
+
+        var revised = handler.Revise(entity, new Object());
+
+        Assert.That(revised.RevisionMoment, Is.GreaterThanOrEqualTo(before));
+    }
+
+    [Test]
+    public void Revise_WhenRevisionMomentSet_PreservesRevisionMoment()
+    {
+        var moment = new DateTimeOffset(2024, 5, 6, 7, 8, 9, TimeSpan.Zero);
+        var handler = new CountingRevisionHandler();
+        var entity = new SurLaTable { Identifier = 1, RevisionMoment = moment };
+
+        var revised = handler.Revise(entity, new Object());
+
+        Assert.That(revised.RevisionMoment, Is.EqualTo(moment));
+    }
+
+    private class CountingRevisionHandler(RevisionOptions? options = null) : RevisionHandlerBase<SurLaTable, Int32, Object>(options)
     {
         private Int32 _concurrency;
 
@@ -86,6 +146,6 @@ public class RevisionHandlerBaseTests
 
     public record SurLaTable : DomainEntityBase<Int32>, IRevisionMoment
     {
-        public DateTimeOffset RevisionMoment { get; set; }
+        public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
     }
 }

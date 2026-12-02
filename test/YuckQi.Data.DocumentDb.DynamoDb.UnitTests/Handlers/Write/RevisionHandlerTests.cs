@@ -88,6 +88,26 @@ public class RevisionHandlerTests
         Task Act() => handler.Revise(entities, null, CancellationToken.None);
     }
 
+    [Test]
+    public void Revise_Batch_WithUnsetRevisionMoment_ThrowsArgumentExceptionWithoutWriting()
+    {
+        var scope = new Mock<IDynamoDBContext>(MockBehavior.Strict);
+        var handler = new RevisionHandler<SurLaTableDocument, Int32, IDynamoDBContext>();
+        var entities = new[] { new SurLaTableDocument { Identifier = 1, Name = "ABC" } };
+
+        Assert.Throws<ArgumentException>(() => handler.Revise(entities, scope.Object));
+    }
+
+    [Test]
+    public async Task Revise_Batch_Async_WithUnsetRevisionMoment_ThrowsArgumentExceptionWithoutWriting()
+    {
+        var scope = new Mock<IDynamoDBContext>(MockBehavior.Strict);
+        var handler = new RevisionHandler<SurLaTableDocument, Int32, IDynamoDBContext>();
+        var entities = new[] { new SurLaTableDocument { Identifier = 1, Name = "ABC" } };
+
+        await Assert.ThrowsAsync<ArgumentException>(async () => await handler.Revise(entities, scope.Object, CancellationToken.None));
+    }
+
     public class SurLaTableDocument : IDomainEntity<Int32>, IRevisionMoment
     {
         public Int32 Identifier { get; set; }

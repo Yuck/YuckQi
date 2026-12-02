@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using YuckQi.Data.Exceptions;
+using YuckQi.Data.Handlers.Internal;
 using YuckQi.Data.Handlers.Write.Abstract.Interfaces;
 using YuckQi.Data.Handlers.Write.Options;
 using YuckQi.Domain.Aspects.Abstract.Interfaces;
@@ -68,6 +69,11 @@ public abstract class CreationHandlerBase<TDomainEntity, TIdentifier, TScope, TD
 
     protected TDomainEntity PreProcess(TDomainEntity entity)
     {
+        if (_options.CreationMomentAssignment != PropertyHandling.Auto)
+            MomentGuard.ThrowIfUnset<TDomainEntity>(entity.CreationMoment, nameof(ICreationMoment.CreationMoment), nameof(CreationOptions<TIdentifier>.CreationMomentAssignment));
+        if (_options.RevisionMomentAssignment != PropertyHandling.Auto && entity is IRevisionMoment unrevised)
+            MomentGuard.ThrowIfUnset<TDomainEntity>(unrevised.RevisionMoment, nameof(IRevisionMoment.RevisionMoment), nameof(CreationOptions<TIdentifier>.RevisionMomentAssignment));
+
         if (_options.IdentifierFactory is not null && ! entity.Identifier.IsSet())
             entity.Identifier = _options.IdentifierFactory();
         if (_options.CreationMomentAssignment == PropertyHandling.Auto)

@@ -119,14 +119,14 @@ public class CreationHandlerTests
 
     public record StringEntity : DomainEntityBase<String>, ICreationMoment
     {
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         public String Name { get; set; } = String.Empty;
     }
 
     public record SurLaTable : DomainEntityBase<Int32>, ICreationMoment
     {
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         public String Name { get; set; } = String.Empty;
     }

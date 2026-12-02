@@ -23,7 +23,7 @@ public class RevisionHandlerTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(entity.Identifier, Is.EqualTo(revised.Identifier));
-            Assert.That(entity.RevisionMoment.UtcDateTime, Is.GreaterThan(DateTime.MinValue));
+            Assert.That(entity.RevisionMoment, Is.GreaterThan(DateTimeOffset.UnixEpoch));
             Assert.That(entities.Values.ToList(), Does.Contain(revised));
         }
     }
@@ -103,13 +103,13 @@ public class RevisionHandlerTests
     {
         public String Name { get; set; } = String.Empty;
 
-        public DateTimeOffset RevisionMoment { get; set; }
+        public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
     }
 
     public record SurLaTable : DomainEntityBase<Int32>, IRevisionMoment
     {
         public String Name { get; set; } = String.Empty;
 
-        public DateTimeOffset RevisionMoment { get; set; }
+        public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
     }
 }

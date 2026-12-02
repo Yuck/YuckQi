@@ -171,6 +171,6 @@ public class ActivationHandlerTests
 
         public String Name { get; set; } = String.Empty;
 
-        public DateTimeOffset RevisionMoment { get; set; }
+        public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
     }
 }

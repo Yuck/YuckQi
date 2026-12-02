@@ -54,6 +54,23 @@ Optional audit interfaces that domain entities can implement:
 | `ICreatedBy<TIdentity>` | Creator identity |
 | `IRevisedBy<TIdentity>` | Last-reviser identity |
 
+`ICreatedBy<TIdentity>` and `IRevisedBy<TIdentity>` constrain `TIdentity` to `notnull`: an entity that implements them always has a creator and reviser, and code that reads `CreatedBy` or `RevisedBy` does not check for `null`. Assigning them is the entity's job. For a reference-type identity, declare the property `required` so the compiler makes every caller that creates the entity assign it:
+
+```csharp
+public record Order : DomainEntityBase<Int32>, ICreatedBy<String>, IRevisedBy<String>
+{
+    public required String CreatedBy { get; set; }
+
+    public required String RevisedBy { get; set; }
+}
+```
+
+The creation and revision handlers in [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) reject an unset `CreationMoment` or `RevisionMoment` unless they are set to assign it themselves; see that readme.
+
+Upgrading to 10.5.0:
+
+- `ICreatedBy<TIdentity>` and `IRevisedBy<TIdentity>` have a `where TIdentity : notnull` constraint. A nullable identity such as `ICreatedBy<String?>` now produces nullable warning CS8714; use a non-nullable identity and assign it. Generic code that passes its own type parameter, such as `class AuditService<TEntity, TId> where TEntity : ICreatedBy<TId>`, produces the same warning until it adds `where TId : notnull`. Value-type identities such as `Guid` are unchanged.
+
 ## Installation
 
 ```shell

@@ -1,4 +1,5 @@
 using YuckQi.Data.Exceptions;
+using YuckQi.Data.Handlers.Internal;
 using YuckQi.Data.Handlers.Write.Abstract.Interfaces;
 using YuckQi.Data.Handlers.Write.Options;
 using YuckQi.Domain.Aspects.Abstract.Interfaces;
@@ -54,6 +55,8 @@ public abstract class RevisionHandlerBase<TDomainEntity, TIdentifier, TScope, TD
     {
         if (_options.RevisionMomentAssignment == PropertyHandling.Auto)
             entity.RevisionMoment = DateTime.UtcNow;
+        else
+            MomentGuard.ThrowIfUnset<TDomainEntity>(entity.RevisionMoment, nameof(IRevisionMoment.RevisionMoment), nameof(RevisionOptions.RevisionMomentAssignment));
 
         return entity;
     }

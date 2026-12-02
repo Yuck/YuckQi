@@ -21,6 +21,7 @@ DynamoDB does not generate keys, so a single-entity `Create` throws `InvalidOper
 Upgrading to 10.5.0:
 
 - A single-entity `Create` with an unset identifier now throws instead of writing an item keyed `0` / `Guid.Empty`.
+- The batch `Create` and `Revise` overloads apply `CreationOptions` and `RevisionOptions` before writing: `IdentifierFactory` fills unset identifiers, `PropertyHandling.Auto` assigns moments, and an unset moment under `PropertyHandling.Manual` throws `ArgumentException` with nothing written. They used to write the entities exactly as given. See the [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) readme.
 
 ## Dependencies
 

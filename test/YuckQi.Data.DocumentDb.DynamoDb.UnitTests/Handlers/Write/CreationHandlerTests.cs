@@ -88,6 +88,26 @@ public class CreationHandlerTests
         Task Act() => handler.Create(entities, null, CancellationToken.None);
     }
 
+    [Test]
+    public void Create_Batch_WithUnsetCreationMoment_ThrowsArgumentExceptionWithoutWriting()
+    {
+        var scope = new Mock<IDynamoDBContext>(MockBehavior.Strict);
+        var handler = new CreationHandler<SurLaTableDocument, Int32, IDynamoDBContext>();
+        var entities = new[] { new SurLaTableDocument { Identifier = 1, Name = "ABC" } };
+
+        Assert.Throws<ArgumentException>(() => handler.Create(entities, scope.Object));
+    }
+
+    [Test]
+    public async Task Create_Batch_Async_WithUnsetCreationMoment_ThrowsArgumentExceptionWithoutWriting()
+    {
+        var scope = new Mock<IDynamoDBContext>(MockBehavior.Strict);
+        var handler = new CreationHandler<SurLaTableDocument, Int32, IDynamoDBContext>();
+        var entities = new[] { new SurLaTableDocument { Identifier = 1, Name = "ABC" } };
+
+        await Assert.ThrowsAsync<ArgumentException>(async () => await handler.Create(entities, scope.Object, CancellationToken.None));
+    }
+
     public class SurLaTableDocument : IDomainEntity<Int32>, ICreationMoment
     {
         public DateTimeOffset CreationMoment { get; set; }

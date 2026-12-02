@@ -203,9 +203,9 @@ public class EntityCopyTests
     {
         public Int32 Identifier { get; set; }
 
-        public DateTimeOffset CreationMoment { get; set; }
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
-        public DateTimeOffset RevisionMoment { get; set; }
+        public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         public String Name { get; set; } = String.Empty;
 
