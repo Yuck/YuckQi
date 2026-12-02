@@ -15,6 +15,8 @@ Provides handler implementations that operate over an `IDbTransaction` scope:
 - **`RecordSchema<TRecord>`** &ndash; resolves a record's table name, schema, selectable properties, key properties and column names for the `SqlGenerator`s, and rejects filter and sort names that are not mapped properties of the record
 - **`FilterCriteriaExtensions`** &ndash; builds Dapper `DynamicParameters` from `FilterCriteria`; `Contains` values are wrapped as `%value%` with `%`, `_`, and `\` escaped so they are literal. SQL Server's `SqlGenerator` also treats `[` as literal (a `LIKE` character-class wildcard on that dialect only)
 - **`FilterParameterNames`** &ndash; the parameter names shared by `ToDynamicParameters` and the `SqlGenerator`s; use it in a custom `ISqlGenerator` so its SQL matches the bound parameters
+- **`DbTypeMap`** &ndash; the `DbType` each filter value's CLR type is bound as. Each database-specific package exposes its defaults as `DbTypes.Default`; `With(type, dbType)` returns a copy with one entry changed, to pass to a handler's `dbTypeMap` constructor parameter
+- **`IdentifierCasing`** &ndash; `Preserve` (default) or `Fold`, taken by the Oracle and PostgreSQL `SqlGenerator`s; see [Identifier Casing](#identifier-casing)
 
 Database-specific packages (MySql, Oracle, PostgreSql, SqlServer) provide concrete `ISqlGenerator` implementations and ready-to-use retrieval/search handlers.
 
@@ -36,6 +38,32 @@ Filter values are bound by position, not by field name: the criterion at index `
 
 `In` takes a collection of values. A `String` or `Byte[]` value throws an `ArgumentException` instead of being split into characters or bytes; wrap it as `new[] { "ABC" }` to match the single value. A `null` member matches `null` values, the same as `Equal` with `null`: it is not bound, and the filter becomes `(column in (...) or column is null)`, or `(column is null)` when every member is `null`. The other members keep their positions, so `new Int32?[] { null, 5 }` binds only `p0_1`. An empty collection matches nothing.
 
+### Filter Parameter Types
+
+Each filter value is bound with the `DbType` its CLR type has in the handler's `DbTypeMap`; a type with no entry is left to Dapper and the database provider. When the mapped `DbType` needs a different CLR value, the value is converted before binding, so filters don't depend on type handlers or on which types a driver version accepts:
+
+| Value | Mapped to | Bound as |
+| --- | --- | --- |
+| `DateOnly` | `Date`, `DateTime`, `DateTime2` | `DateTime` at midnight |
+| `TimeOnly` | `Time` | `TimeSpan` |
+| `Guid` | `Binary` | `Guid.ToByteArray()` |
+| `Boolean` | `Byte`, `Int16`, `Int32`, `Int64`, `Decimal` | `1` / `0` |
+
+Every other value is bound unchanged. The map applies to filter values only: `CreationHandler`, `RevisionHandler`, `PhysicalDeletionHandler` and get-by-identifier go through SimpleCRUD, which binds record values and keys with Dapper's defaults. To change one mapping, start from the provider's defaults: `new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>(), DbTypes.Default.With(typeof(String), DbType.AnsiString))`.
+
+### Identifier Casing
+
+The generators quote every table, schema and column name, so the name must match the database's stored name exactly. Oracle stores unquoted names in upper case and PostgreSQL in lower case, so a `Customer` record with a `Name` property doesn't match a table created as `create table customer (name ...)` unless the names are folded too. The Oracle and PostgreSQL `SqlGenerator`s take an `IdentifierCasing`:
+
+- **`Preserve`** (default) &ndash; names are quoted as written: `"Customer"`, `"Name"`. Use it when the schema was created with quoted mixed-case names.
+- **`Fold`** &ndash; names are folded the way the database folds unquoted names (upper case on Oracle; on PostgreSQL, ASCII `A`&ndash;`Z` to lower case, leaving other characters as they are) and then quoted, so `"CUSTOMER"` / `"customer"`. Reserved words such as `Date` or `Level` still work as column names. Column aliases keep the property name, so Dapper maps the results as before.
+
+Folding applies to every table, schema and column name, including names from `[Table]` and `[Column]`. It doesn't add word separators, so a `DisplayName` property becomes `DISPLAYNAME` / `displayname`; map snake_case columns with `[Column("display_name")]`. Pass the generator to the handler: `new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>(IdentifierCasing.Fold))`.
+
+`IdentifierCasing` only changes the queries the `SqlGenerator`s build: filtered `Get`, `GetList`, `Search` and `Count`. `CreationHandler`, `RevisionHandler`, `PhysicalDeletionHandler` and get-by-identifier go through SimpleCRUD, which quotes names as written. So `Fold` on its own suits read-only use. When the same records are also written, give `[Table]` and `[Column]` the stored names (`[Table("customer")]`, `[Column("name")]`) and keep `Preserve`; that matches for both reads and writes.
+
+SQL Server compares identifiers without regard to case under its default collations. MySQL compares column names without regard to case, but table names follow the server's `lower_case_table_names` setting, which is case-sensitive by default on Linux; give `[Table]` the stored name there. The SQL Server and MySQL generators always quote names as written.
+
 ### `Contains`
 
 `Contains` is a case-insensitive substring match on every provider, the same as MemDb. MySQL, Oracle and SQL Server compare `lower(column)` with `lower(value)`, so the result does not depend on the column or connection collation; PostgreSQL uses `ILIKE`. SQL Server casts the column to `nvarchar(max)` first so `text` and `ntext` columns work, and MySQL converts it to `utf8mb4` first so binary string columns are lowered too. Wildcard characters in the value are matched literally.
@@ -55,6 +83,7 @@ Upgrading to 10.5.0:
 - `Contains` now ignores case on MySQL, Oracle and SQL Server, where it used to follow the collation. PostgreSQL is unchanged.
 - A search with no sort criteria now orders by the record's key columns. Unsorted searches on SQL Server used to fail with "Invalid usage of the option FETCH"; the other providers returned pages in an undefined order.
 - `ISqlGenerator.GenerateSearchQuery` takes `IReadOnlyList<SortCriteria>` instead of `IOrderedEnumerable<SortCriteria>`. Custom generators must change their signature; the criteria are in priority order, as the built-in generators already treated them. Dotted sort paths such as `Address.City` are not a mapped property, so they throw `ArgumentException` like any other unknown name.
+- Filter values of type `DateOnly`, `TimeOnly`, `Int16` and `Byte[]` are now bound with an explicit `DbType` on every provider (except `TimeOnly` on Oracle), and `DateOnly` / `TimeOnly` values are converted to `DateTime` / `TimeSpan` first, so they no longer need a type handler. The provider type maps are now public as `DbTypes.Default` (a `DbTypeMap`), replacing the internal `DbTypeMap` classes.
 - `Create` throws `CreationException` when the insert returns `0` / `Guid.Empty` as the key (for example an `Int16` identity key, which SimpleCRUD does not read back), unless `CreationOptions` is created with `allowDefaultIdentifier: true`. The row has already been inserted in the scope's transaction, so dispose the unit of work without calling `SaveChanges` to roll it back.
 
 ## `DateOnly` and `TimeOnly` Properties

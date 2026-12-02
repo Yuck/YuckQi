@@ -4,6 +4,7 @@ using NUnit.Framework;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Sorting;
 using YuckQi.Data.Sql.Dapper.Filtering.Extensions;
+using YuckQi.Data.Sql.Dapper.Schema;
 using YuckQi.Domain.ValueObjects;
 using Annotations = System.ComponentModel.DataAnnotations.Schema;
 
@@ -438,6 +439,56 @@ public class SqlGeneratorTests
         });
     }
 
+    [Test]
+    public void GenerateGetQuery_WithFoldedCasing_FoldsTableSchemaAndColumnsButNotAliases()
+    {
+        var generator = new SqlGenerator<AnnotatedRecord>(IdentifierCasing.Fold);
+        var parameters = new[] { new FilterCriteria("DisplayName", "Some Guy") };
+        var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Is.EqualTo("select \"id\", \"display_name\" \"DisplayName\" from \"sales\".\"customers\" where (\"display_name\" = @p0);"));
+    }
+
+    [Test]
+    public void GenerateCountQuery_WithFoldedCasing_FoldsIdentifiers()
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>(IdentifierCasing.Fold);
+        var parameters = new[] { new FilterCriteria("Name", "Some Guy") };
+        var sql = generator.GenerateCountQuery(parameters).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Is.EqualTo("select count(*) from \"surlatable\" where (\"name\" = @p0);"));
+    }
+
+    [Test]
+    public void GenerateSearchQuery_WithFoldedCasing_FoldsKeyOrdering()
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>(IdentifierCasing.Fold);
+        var parameters = new[] { new FilterCriteria("Name", "Some Guy") };
+        var sql = generator.GenerateSearchQuery(parameters, new Page(1, 10), []).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Is.EqualTo("select \"id\", \"name\" from \"surlatable\" where (\"name\" = @p0) order by \"id\" limit 10 offset 0;"));
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithFoldedCasing_FoldsOnlyAsciiLetters()
+    {
+        var generator = new SqlGenerator<NonAsciiRecord>(IdentifierCasing.Fold);
+        var parameters = new[] { new FilterCriteria("Level", 1) };
+        var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Is.EqualTo("select \"\u00d6lstand\" \"Level\" from \"gr\u00d6\u00dfe\" where (\"\u00d6lstand\" = @p0);"));
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithPreservedCasing_QuotesNamesAsWritten()
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>(IdentifierCasing.Preserve);
+        var parameters = new[] { new FilterCriteria("Id", 1) };
+        var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Id\" = @p0);"));
+    }
+
     [Table("SurLaTable")]
     public class SurLaTableRecord
     {
@@ -487,6 +538,13 @@ public class SqlGeneratorTests
 
         [Annotations.Column("display_name")]
         public String DisplayName { get; set; } = String.Empty;
+    }
+
+    [Table("GR\u00d6\u00dfE")]
+    public class NonAsciiRecord
+    {
+        [Column("\u00d6LSTAND")]
+        public Int32 Level { get; set; }
     }
 
     [Table("Keyed")]

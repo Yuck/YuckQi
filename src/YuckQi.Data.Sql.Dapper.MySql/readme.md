@@ -10,6 +10,12 @@ An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) f
 
 All handlers provide overloads with an explicit `TRecord` type parameter for domain-to-record mapping.
 
+Table and column names are quoted as written. MySQL compares column names without regard to case, but table names follow the server's `lower_case_table_names` setting, which is case-sensitive by default on Linux, so give `[Table]` the stored name, such as `[Table("customer")]`.
+
+Upgrading to 10.5.0:
+
+- `DateOnly`, `TimeOnly`, `Int16` and `Byte[]` filter values are bound as `date`, `time`, `smallint` and `varbinary`. `DbTypes.Default` exposes the type map the handlers use.
+
 ## Dependencies
 
 - [YuckQi.Data.Sql.Dapper](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper)
