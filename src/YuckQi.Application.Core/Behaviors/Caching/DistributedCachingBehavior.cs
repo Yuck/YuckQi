@@ -16,10 +16,13 @@ public class DistributedCachingBehavior<TRequest, TResponse>(IDistributedCache c
         var type = typeof(TRequest).Name;
         var key = request.CacheKey;
         var settings = configuration.Value;
+        var storageKey = default(CacheStorageKey);
 
         try
         {
-            var cached = await cache.GetAsync(key, cancellationToken);
+            storageKey = await new DistributedCacheGeneration(cache).GetStorageKeyAsync(key, cancellationToken);
+
+            var cached = storageKey is { IsNew: false } ? await cache.GetAsync(storageKey.Value, cancellationToken) : null;
             if (cached is { Length: > 0 } && CachedResponse.TryDeserialize<TResponse>(cached, settings.SerializerOptions, out var result))
             {
                 logger.LogInformation("Distributed cache hit for '{type}' with key '{key}' ({elapsed:g} elapsed).", type, key, stopwatch.Elapsed);
@@ -49,6 +52,13 @@ public class DistributedCachingBehavior<TRequest, TResponse>(IDistributedCache c
             return response;
         }
 
+        if (storageKey is null)
+        {
+            logger.LogWarning("Distributed cache set skipped for '{type}' with key '{key}' because the cache generation is unavailable ({elapsed:g} elapsed).", type, key, stopwatch.Elapsed);
+
+            return response;
+        }
+
         var options = new DistributedCacheEntryOptions();
         var cacheDuration = settings.CacheDuration;
         if (cacheDuration.HasValue)
@@ -63,7 +73,7 @@ public class DistributedCachingBehavior<TRequest, TResponse>(IDistributedCache c
                 return response;
             }
 
-            await cache.SetAsync(key, bytes, options, cancellationToken);
+            await cache.SetAsync(storageKey.Value, bytes, options, cancellationToken);
 
             logger.LogInformation("Distributed cache set for '{type}' with key '{key}' ({elapsed:g} elapsed).", type, key, stopwatch.Elapsed);
         }

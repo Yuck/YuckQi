@@ -49,7 +49,7 @@ public class MemoryCachingBehaviorTests
         var result = await behavior.Handle(request, (t, u) => new ValueTask<Int32>(expected), CancellationToken.None);
 
         Assert.That(result, Is.EqualTo(expected));
-        Assert.That(memoryCache.TryGetValue((String) request.CacheKey, out _), Is.True);
+        Assert.That(HasEntry(memoryCache, request.CacheKey), Is.True);
     }
 
     [Test]
@@ -84,11 +84,85 @@ public class MemoryCachingBehaviorTests
         var behavior = CreateBehavior<Int32>(memoryCache, new MemoryCachingBehaviorOptions());
         var request = new CacheablePingRequest();
 
-        memoryCache.Set((String) request.CacheKey, 42);
+        await behavior.Handle(request, (t, u) => new ValueTask<Int32>(1), CancellationToken.None);
+
+        foreach (var key in memoryCache.Keys.OfType<String>().Where(t => t.StartsWith("ping#", StringComparison.Ordinal)).ToList())
+            memoryCache.Set(key, 42);
 
         var result = await behavior.Handle(request, (t, u) => new ValueTask<Int32>(7), CancellationToken.None);
 
         Assert.That(result, Is.EqualTo(7));
+    }
+
+    [Test]
+    public async Task Handle_WhenKeyIsNotStructured_CachesResponse()
+    {
+        var memoryCache = new MemoryCache(new MemoryCacheOptions());
+        var behavior = CreateBehavior<Int32>(memoryCache, new MemoryCachingBehaviorOptions());
+        var request = new CacheablePingRequest { CacheKey = "discount:50%" };
+
+        await behavior.Handle(request, (t, u) => new ValueTask<Int32>(7), CancellationToken.None);
+
+        var result = await behavior.Handle(request, (t, u) => throw new InvalidOperationException(), CancellationToken.None);
+
+        Assert.That(result, Is.EqualTo(7));
+        Assert.That(memoryCache.TryGetValue("discount:50%", out _), Is.False);
+    }
+
+    [Test]
+    public async Task Handle_WhenUnstructuredKeyMatchesGenerationKey_DoesNotDisturbGeneration()
+    {
+        var memoryCache = new MemoryCache(new MemoryCacheOptions());
+        var behavior = CreateBehavior<Int32>(memoryCache, new MemoryCachingBehaviorOptions());
+        var structured = new CacheablePingRequest { CacheKey = "orders:1" };
+        var unstructured = new CacheablePingRequest { CacheKey = "#g:orders" };
+
+        await behavior.Handle(structured, (t, u) => new ValueTask<Int32>(1), CancellationToken.None);
+        await behavior.Handle(unstructured, (t, u) => new ValueTask<Int32>(2), CancellationToken.None);
+
+        var result = await behavior.Handle(structured, (t, u) => throw new InvalidOperationException(), CancellationToken.None);
+
+        Assert.That(result, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task Handle_WhenCacheIsFull_DoesNotStoreUnreachableEntries()
+    {
+        var memoryCache = new MemoryCache(new MemoryCacheOptions { SizeLimit = 1 });
+        var behavior = CreateBehavior<Int32>(memoryCache, new MemoryCachingBehaviorOptions { Size = 0 });
+        var request = new CacheablePingRequest { CacheKey = "orders:1" };
+        var calls = 0;
+
+        memoryCache.Set("filler", 0, new MemoryCacheEntryOptions { Priority = CacheItemPriority.NeverRemove, Size = 1 });
+
+        for (var i = 0; i < 3; i++)
+            await behavior.Handle(request, (t, u) => Next(), CancellationToken.None);
+
+        Assert.That(calls, Is.EqualTo(3));
+        Assert.That(memoryCache.Count, Is.EqualTo(1));
+
+        ValueTask<Int32> Next()
+        {
+            calls++;
+
+            return new ValueTask<Int32>(calls);
+        }
+    }
+
+    [Test]
+    public async Task Handle_WhenResourceGenerationIsRemoved_TreatsAsMiss()
+    {
+        var memoryCache = new MemoryCache(new MemoryCacheOptions());
+        var behavior = CreateBehavior<Int32>(memoryCache, new MemoryCachingBehaviorOptions());
+        var request = new CacheablePingRequest { CacheKey = "customers:list;page=2" };
+
+        await behavior.Handle(request, (t, u) => new ValueTask<Int32>(1), CancellationToken.None);
+
+        memoryCache.Remove("#g:customers");
+
+        var result = await behavior.Handle(request, (t, u) => new ValueTask<Int32>(2), CancellationToken.None);
+
+        Assert.That(result, Is.EqualTo(2));
     }
 
     [Test]
@@ -123,7 +197,7 @@ public class MemoryCachingBehaviorTests
         var result = await behavior.Handle(request, (t, u) => new ValueTask<ValidationResponse<String>>(failed), CancellationToken.None);
 
         Assert.That(result, Is.SameAs(failed));
-        Assert.That(memoryCache.TryGetValue((String) request.CacheKey, out _), Is.False);
+        Assert.That(HasEntry(memoryCache, request.CacheKey), Is.False);
     }
 
     [Test]
@@ -170,7 +244,7 @@ public class MemoryCachingBehaviorTests
         var result = await behavior.Handle(request, (t, u) => new ValueTask<ValidationResponse<String>>(warned), CancellationToken.None);
 
         Assert.That(result, Is.SameAs(warned));
-        Assert.That(memoryCache.TryGetValue((String) request.CacheKey, out _), Is.False);
+        Assert.That(HasEntry(memoryCache, request.CacheKey), Is.False);
     }
 
     [Test]
@@ -188,7 +262,7 @@ public class MemoryCachingBehaviorTests
 
         Assert.That(result.Name, Is.EqualTo("original"));
         Assert.That(calls, Is.EqualTo(2));
-        Assert.That(memoryCache.TryGetValue((String) request.CacheKey, out _), Is.False);
+        Assert.That(HasEntry(memoryCache, request.CacheKey), Is.False);
 
         ValueTask<PrivateSetterResponse> Next()
         {
@@ -209,7 +283,7 @@ public class MemoryCachingBehaviorTests
         var result = await behavior.Handle(request, (t, u) => new ValueTask<BaseResponse>(derived), CancellationToken.None);
 
         Assert.That(result, Is.SameAs(derived));
-        Assert.That(memoryCache.TryGetValue((String) request.CacheKey, out _), Is.False);
+        Assert.That(HasEntry(memoryCache, request.CacheKey), Is.False);
     }
 
     [Test]
@@ -237,7 +311,7 @@ public class MemoryCachingBehaviorTests
         var result = await behavior.Handle(request, (t, u) => new ValueTask<String?>(default(String)), CancellationToken.None);
 
         Assert.That(result, Is.Null);
-        Assert.That(memoryCache.TryGetValue((String) request.CacheKey, out _), Is.False);
+        Assert.That(HasEntry(memoryCache, request.CacheKey), Is.False);
     }
 
     [Test]
@@ -254,7 +328,7 @@ public class MemoryCachingBehaviorTests
 
         Assert.That(result, Is.EqualTo(42));
         Assert.That(calls, Is.EqualTo(1));
-        Assert.That(memoryCache.GetCurrentStatistics()?.CurrentEstimatedSize, Is.EqualTo(2));
+        Assert.That(memoryCache.GetCurrentStatistics()?.CurrentEstimatedSize, Is.EqualTo(3));
 
         ValueTask<Int32> Next()
         {
@@ -262,6 +336,13 @@ public class MemoryCachingBehaviorTests
 
             return new ValueTask<Int32>(42);
         }
+    }
+
+    private static Boolean HasEntry(MemoryCache cache, CacheKey key)
+    {
+        var prefix = $"{(String) key}#";
+
+        return cache.Keys.OfType<String>().Any(t => t.StartsWith(prefix, StringComparison.Ordinal));
     }
 
     private static MemoryCachingBehavior<CacheablePingRequest, TResponse> CreateBehavior<TResponse>(IMemoryCache cache, MemoryCachingBehaviorOptions options)

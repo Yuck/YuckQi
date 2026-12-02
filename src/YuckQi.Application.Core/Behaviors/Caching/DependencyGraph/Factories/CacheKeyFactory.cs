@@ -1,31 +1,33 @@
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Text;
+using YuckQi.Application.Core.Behaviors.Caching.Internal;
 
 namespace YuckQi.Application.Core.Behaviors.Caching.DependencyGraph.Factories;
 
 public static class CacheKeyFactory
 {
+    public const Char EscapeCharacter = '%';
+
     public const Char IdentifierSeparator = ':';
 
     public const Char ParameterAssignment = '=';
 
     public const Char ParameterSeparator = ';';
 
+    internal const Char GenerationSeparator = '#';
+
     public static CacheKey Create(String resource)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(resource);
 
-        return new CacheKey(resource);
+        return new CacheKey(Build(resource, null, []));
     }
 
     public static CacheKey Create(String resource, Object identifier)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(resource);
-        ArgumentNullException.ThrowIfNull(identifier);
-
-        var identifierText = identifier.ToString();
-        ArgumentException.ThrowIfNullOrWhiteSpace(identifierText);
-
-        return new CacheKey($"{resource}{IdentifierSeparator}{identifierText}");
+        return Create(resource, identifier, []);
     }
 
     public static CacheKey Create(String resource, Object identifier, params (String Name, Object Value)[] parameters)
@@ -34,26 +36,23 @@ public static class CacheKeyFactory
         ArgumentNullException.ThrowIfNull(identifier);
         ArgumentNullException.ThrowIfNull(parameters);
 
-        var identifierText = identifier.ToString();
-        ArgumentException.ThrowIfNullOrWhiteSpace(identifierText);
+        var identifierText = Format(identifier);
+        ArgumentException.ThrowIfNullOrWhiteSpace(identifierText, nameof(identifier));
 
-        if (parameters.Length == 0)
-            return new CacheKey($"{resource}{IdentifierSeparator}{identifierText}");
-
-        var segments = new String[parameters.Length];
-        for (var i = 0; i < parameters.Length; i++)
+        var sorted = new SortedDictionary<String, String>(StringComparer.Ordinal);
+        foreach (var (name, value) in parameters)
         {
-            var (name, value) = parameters[i];
-            ArgumentException.ThrowIfNullOrWhiteSpace(name);
-            ArgumentNullException.ThrowIfNull(value);
+            ArgumentException.ThrowIfNullOrWhiteSpace(name, nameof(parameters));
+            ArgumentNullException.ThrowIfNull(value, nameof(parameters));
 
-            var valueText = value.ToString();
-            ArgumentException.ThrowIfNullOrWhiteSpace(valueText);
+            var valueText = Format(value);
+            ArgumentException.ThrowIfNullOrWhiteSpace(valueText, nameof(parameters));
 
-            segments[i] = $"{name}{ParameterAssignment}{valueText}";
+            if (! sorted.TryAdd(name, valueText))
+                throw new ArgumentException($"Parameter '{name}' is specified more than once.", nameof(parameters));
         }
 
-        return new CacheKey($"{resource}{IdentifierSeparator}{identifierText}{ParameterSeparator}{String.Join(ParameterSeparator, segments)}");
+        return new CacheKey(Build(resource, identifierText, sorted));
     }
 
     public static Boolean TryParse(CacheKey key, [NotNullWhen(true)] out CacheKeyParts? parts)
@@ -68,68 +67,94 @@ public static class CacheKeyFactory
         if (String.IsNullOrWhiteSpace(key))
             return false;
 
-        var identifierSeparatorIndex = key.IndexOf(IdentifierSeparator);
-        if (identifierSeparatorIndex < 0)
+        var separatorIndex = key.IndexOf(IdentifierSeparator);
+        if (separatorIndex < 0)
         {
-            parts = new CacheKeyParts(key, null, EmptyParameters);
+            if (! CacheKeyEncoding.TryDecode(key, out var resourceOnly))
+                return false;
+
+            parts = new CacheKeyParts(resourceOnly, null, ReadOnlyDictionary<String, String>.Empty);
 
             return true;
         }
 
-        if (identifierSeparatorIndex == 0 || identifierSeparatorIndex == key.Length - 1)
+        var segments = key[(separatorIndex + 1)..].Split(ParameterSeparator);
+        if (! CacheKeyEncoding.TryDecode(key[..separatorIndex], out var resource))
             return false;
-
-        var resource = key[..identifierSeparatorIndex];
-        if (String.IsNullOrWhiteSpace(resource))
+        if (! CacheKeyEncoding.TryDecode(segments[0], out var identifier))
             return false;
-
-        var remainder = key[(identifierSeparatorIndex + 1)..];
-        var parameterSeparatorIndex = remainder.IndexOf(ParameterSeparator);
-        if (parameterSeparatorIndex < 0)
-        {
-            if (String.IsNullOrWhiteSpace(remainder))
-                return false;
-
-            parts = new CacheKeyParts(resource, remainder, EmptyParameters);
-
-            return true;
-        }
-
-        if (parameterSeparatorIndex == 0)
+        if (! TryParseParameters(segments.AsSpan(1), out var parameters))
             return false;
-
-        var identifier = remainder[..parameterSeparatorIndex];
-        if (String.IsNullOrWhiteSpace(identifier))
-            return false;
-
-        var parameterText = remainder[(parameterSeparatorIndex + 1)..];
-        if (String.IsNullOrWhiteSpace(parameterText))
-        {
-            parts = new CacheKeyParts(resource, identifier, EmptyParameters);
-
-            return true;
-        }
-
-        var parameterSegments = parameterText.Split(ParameterSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var parameters = new Dictionary<String, String>(StringComparer.Ordinal);
-        foreach (var segment in parameterSegments)
-        {
-            var assignmentIndex = segment.IndexOf(ParameterAssignment);
-            if (assignmentIndex <= 0 || assignmentIndex == segment.Length - 1)
-                return false;
-
-            var name = segment[..assignmentIndex];
-            var value = segment[(assignmentIndex + 1)..];
-            if (String.IsNullOrWhiteSpace(name) || String.IsNullOrWhiteSpace(value))
-                return false;
-
-            parameters[name] = value;
-        }
 
         parts = new CacheKeyParts(resource, identifier, parameters);
 
         return true;
     }
 
-    private static readonly IReadOnlyDictionary<String, String> EmptyParameters = new Dictionary<String, String>();
+    private static String Build(String resource, String? identifier, IEnumerable<KeyValuePair<String, String>> parameters)
+    {
+        var builder = new StringBuilder();
+
+        CacheKeyEncoding.Append(builder, resource);
+
+        if (identifier is null)
+            return builder.ToString();
+
+        builder.Append(IdentifierSeparator);
+        CacheKeyEncoding.Append(builder, identifier);
+
+        foreach (var (name, value) in parameters)
+        {
+            builder.Append(ParameterSeparator);
+            CacheKeyEncoding.Append(builder, name);
+            builder.Append(ParameterAssignment);
+            CacheKeyEncoding.Append(builder, value);
+        }
+
+        return builder.ToString();
+    }
+
+    private static String Format(Object value)
+    {
+        return value switch
+        {
+            DateOnly date => date.ToString("O", CultureInfo.InvariantCulture),
+            DateTime dateTime => dateTime.ToString("O", CultureInfo.InvariantCulture),
+            DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("O", CultureInfo.InvariantCulture),
+            String text => text,
+            TimeOnly time => time.ToString("O", CultureInfo.InvariantCulture),
+            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+            _ => value.ToString() ?? String.Empty
+        };
+    }
+
+    private static Boolean TryParseParameters(ReadOnlySpan<String> segments, [NotNullWhen(true)] out IReadOnlyDictionary<String, String>? parameters)
+    {
+        parameters = null;
+
+        if (segments.IsEmpty)
+        {
+            parameters = ReadOnlyDictionary<String, String>.Empty;
+
+            return true;
+        }
+
+        var parsed = new Dictionary<String, String>(StringComparer.Ordinal);
+        foreach (var segment in segments)
+        {
+            var assignmentIndex = segment.IndexOf(ParameterAssignment);
+            if (assignmentIndex < 0)
+                return false;
+            if (! CacheKeyEncoding.TryDecode(segment[..assignmentIndex], out var name))
+                return false;
+            if (! CacheKeyEncoding.TryDecode(segment[(assignmentIndex + 1)..], out var value))
+                return false;
+            if (! parsed.TryAdd(name, value))
+                return false;
+        }
+
+        parameters = parsed;
+
+        return true;
+    }
 }

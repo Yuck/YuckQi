@@ -2,6 +2,7 @@ using NUnit.Framework;
 using YuckQi.Application.Core.Behaviors.Caching;
 using YuckQi.Application.Core.Behaviors.Caching.DependencyGraph;
 using YuckQi.Application.Core.Behaviors.Caching.DependencyGraph.Builders;
+using YuckQi.Application.Core.Behaviors.Caching.DependencyGraph.Exceptions;
 using YuckQi.Application.Core.Behaviors.Caching.DependencyGraph.Factories;
 
 namespace YuckQi.Application.Core.UnitTests.Behaviors.Caching.DependencyGraph;
@@ -64,6 +65,60 @@ public class CacheDependencyGraphTests
         {
             (String) key,
             "customer-summary:7"
+        }));
+    }
+
+    [Test]
+    public void GetExpandedCacheKeys_WhenIdentifierContainsSeparators_KeepsWholeIdentifier()
+    {
+        var graph = CacheDependencyGraph.Create(t => t.When("order", u => u.Invalidates("invoice")));
+
+        var expanded = graph.GetExpandedCacheKeys([CacheKeyFactory.Create("order", "A;region=eu")]);
+
+        Assert.That(expanded, Is.EquivalentTo(new[]
+        {
+            CacheKeyFactory.Create("order", "A;region=eu"),
+            CacheKeyFactory.Create("invoice", "A;region=eu")
+        }));
+        Assert.That(expanded.Select(t => (String) t), Does.Contain("invoice:A%3Bregion%3Deu"));
+    }
+
+    [Test]
+    public void GetExpandedCacheKeys_WhenParameterContainsSeparators_KeepsWholeValue()
+    {
+        var graph = CacheDependencyGraph.Create(t => t.When("order", u => u.InvalidatesFromParameter("region-summary", "region")));
+
+        var expanded = graph.GetExpandedCacheKeys([CacheKeyFactory.Create("order", 42, ("region", "eu;x=1"))]);
+
+        Assert.That(expanded, Does.Contain(CacheKeyFactory.Create("region-summary", "eu;x=1")));
+    }
+
+    [Test]
+    public void GetExpandedCacheKeys_WhenSeedIsNotStructured_ReturnsSeedOnly()
+    {
+        var graph = CacheDependencyGraph.Create(t => t.When("discount", u => u.InvalidatesGlobal("order-list")));
+
+        var expanded = graph.GetExpandedCacheKeys([new CacheKey("discount:50%")]);
+
+        Assert.That(expanded.Select(t => (String) t), Is.EquivalentTo(new[] { "discount:50%" }));
+    }
+
+    [Test]
+    public void GetExpandedCacheKeys_WhenFactoryThrows_ThrowsWithKeysFromOtherFactories()
+    {
+        var failure = new InvalidOperationException();
+        var graph = CacheDependencyGraph.Create(t => t.When("order", u => u.Invalidates(new Func<CacheKeyContext, CacheKey?>(v => throw failure))
+                                                                           .InvalidatesGlobal("order-list"))
+                                                      .When("order-list", u => u.InvalidatesGlobal("dashboard")));
+
+        var exception = Assert.Throws<CacheDependencyExpansionException>(() => graph.GetExpandedCacheKeys([CacheKeyFactory.Create("order", 42)]));
+
+        Assert.That(exception.InnerExceptions, Is.EqualTo(new[] { failure }));
+        Assert.That(exception.ExpandedCacheKeys.Select(t => (String) t), Is.EquivalentTo(new[]
+        {
+            "order:42",
+            "order-list",
+            "dashboard"
         }));
     }
 

@@ -47,13 +47,15 @@ public class DistributedCachingBehaviorTests
         var request = new CacheablePingRequest();
         var expected = 7;
 
-        cache.Setup(t => t.GetAsync(request.CacheKey, It.IsAny<CancellationToken>())).ReturnsAsync((Byte[]?) null);
+        cache.Setup(t => t.GetAsync(It.IsAny<String>(), It.IsAny<CancellationToken>())).ReturnsAsync((Byte[]?) null);
 
         var result = await behavior.Handle(request, (t, u) => new ValueTask<Int32>(expected), CancellationToken.None);
 
         Assert.That(result, Is.EqualTo(expected));
 
-        cache.Verify(t => t.SetAsync(request.CacheKey, It.Is<Byte[]>(u => Encoding.UTF8.GetString(u).Contains(expected.ToString(), StringComparison.Ordinal)), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>()), Times.Once);
+        cache.Verify(t => t.SetAsync("#g:ping", It.IsAny<Byte[]>(), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>()), Times.Once);
+        cache.Verify(t => t.GetAsync(It.IsAny<String>(), It.IsAny<CancellationToken>()), Times.Once);
+        cache.Verify(t => t.SetAsync(It.Is<String>(u => u.StartsWith("ping#", StringComparison.Ordinal)), It.Is<Byte[]>(u => Encoding.UTF8.GetString(u).Contains(expected.ToString(), StringComparison.Ordinal)), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Test]
@@ -89,7 +91,8 @@ public class DistributedCachingBehaviorTests
         var request = new CacheablePingRequest { CacheKey = "customer:42" };
         var detail = new CustomerDetail(42, "someone@example.com");
 
-        await cache.SetAsync(request.CacheKey, JsonSerializer.SerializeToUtf8Bytes(new CustomerSummary(42, "Someone")));
+        await cache.SetAsync("#g:customer", Encoding.UTF8.GetBytes("token"));
+        await cache.SetAsync("customer:42#token", JsonSerializer.SerializeToUtf8Bytes(new CustomerSummary(42, "Someone")));
 
         var result = await behavior.Handle(request, (t, u) => new ValueTask<CustomerDetail>(detail), CancellationToken.None);
 
@@ -108,7 +111,7 @@ public class DistributedCachingBehaviorTests
 
         Assert.That(result, Is.SameAs(failed));
 
-        cache.Verify(t => t.SetAsync(It.IsAny<String>(), It.IsAny<Byte[]>(), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+        cache.Verify(t => t.SetAsync(It.Is<String>(u => u.StartsWith("ping#", StringComparison.Ordinal)), It.IsAny<Byte[]>(), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Test]
@@ -139,7 +142,7 @@ public class DistributedCachingBehaviorTests
 
         Assert.That(result, Is.SameAs(response));
 
-        cache.Verify(t => t.SetAsync(It.IsAny<String>(), It.IsAny<Byte[]>(), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+        cache.Verify(t => t.SetAsync(It.Is<String>(u => u.StartsWith("ping#", StringComparison.Ordinal)), It.IsAny<Byte[]>(), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Test]
@@ -153,7 +156,7 @@ public class DistributedCachingBehaviorTests
 
         Assert.That(result, Is.Null);
 
-        cache.Verify(t => t.SetAsync(It.IsAny<String>(), It.IsAny<Byte[]>(), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+        cache.Verify(t => t.SetAsync(It.Is<String>(u => u.StartsWith("ping#", StringComparison.Ordinal)), It.IsAny<Byte[]>(), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Test]
@@ -166,7 +169,7 @@ public class DistributedCachingBehaviorTests
         var next = false;
 
         source.Cancel();
-        cache.Setup(t => t.GetAsync(request.CacheKey, It.IsAny<CancellationToken>())).ThrowsAsync(new OperationCanceledException(source.Token));
+        cache.Setup(t => t.GetAsync(It.IsAny<String>(), It.IsAny<CancellationToken>())).ThrowsAsync(new OperationCanceledException(source.Token));
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await behavior.Handle(request, (t, u) => Next(), source.Token));
         Assert.That(next, Is.False);
@@ -187,8 +190,8 @@ public class DistributedCachingBehaviorTests
         var request = new CacheablePingRequest();
         using var source = new CancellationTokenSource();
 
-        cache.Setup(t => t.GetAsync(request.CacheKey, It.IsAny<CancellationToken>())).ReturnsAsync((Byte[]?) null);
-        cache.Setup(t => t.SetAsync(request.CacheKey, It.IsAny<Byte[]>(), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>())).ThrowsAsync(new OperationCanceledException(source.Token));
+        cache.Setup(t => t.GetAsync(It.IsAny<String>(), It.IsAny<CancellationToken>())).ReturnsAsync((Byte[]?) null);
+        cache.Setup(t => t.SetAsync(It.Is<String>(u => u.StartsWith("ping#", StringComparison.Ordinal)), It.IsAny<Byte[]>(), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>())).ThrowsAsync(new OperationCanceledException(source.Token));
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await behavior.Handle(request, (t, u) => Next(), source.Token));
 
@@ -207,11 +210,56 @@ public class DistributedCachingBehaviorTests
         var behavior = CreateBehavior<Int32>(cache.Object, new DistributedCachingBehaviorOptions());
         var request = new CacheablePingRequest();
 
-        cache.Setup(t => t.GetAsync(request.CacheKey, It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException());
+        cache.Setup(t => t.GetAsync(It.IsAny<String>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException());
 
         var result = await behavior.Handle(request, (t, u) => new ValueTask<Int32>(7), CancellationToken.None);
 
         Assert.That(result, Is.EqualTo(7));
+
+        cache.Verify(t => t.SetAsync(It.IsAny<String>(), It.IsAny<Byte[]>(), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Test]
+    public async Task Handle_WhenGenerationExists_ReusesIt()
+    {
+        var cache = CreateCache();
+        var behavior = CreateBehavior<Int32>(cache, new DistributedCachingBehaviorOptions());
+        var request = new CacheablePingRequest { CacheKey = "customers:list;page=2" };
+
+        await cache.SetAsync("#g:customers", Encoding.UTF8.GetBytes("token"));
+
+        await behavior.Handle(request, (t, u) => new ValueTask<Int32>(7), CancellationToken.None);
+
+        Assert.That(await cache.GetAsync("customers:list;page=2#token"), Is.Not.Null);
+        Assert.That(Encoding.UTF8.GetString(await cache.GetAsync("#g:customers") ?? []), Is.EqualTo("token"));
+    }
+
+    [Test]
+    public async Task Handle_WhenResourceGenerationIsRemoved_TreatsAsMiss()
+    {
+        var cache = CreateCache();
+        var behavior = CreateBehavior<Int32>(cache, new DistributedCachingBehaviorOptions());
+        var request = new CacheablePingRequest { CacheKey = "customers:list;page=2" };
+
+        await behavior.Handle(request, (t, u) => new ValueTask<Int32>(1), CancellationToken.None);
+        await cache.RemoveAsync("#g:customers");
+
+        var result = await behavior.Handle(request, (t, u) => new ValueTask<Int32>(2), CancellationToken.None);
+
+        Assert.That(result, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task Handle_WhenKeyIsNotStructured_CachesUnderUnstructuredKey()
+    {
+        var cache = CreateCache();
+        var behavior = CreateBehavior<Int32>(cache, new DistributedCachingBehaviorOptions());
+        var request = new CacheablePingRequest { CacheKey = "discount:50%" };
+
+        await behavior.Handle(request, (t, u) => new ValueTask<Int32>(7), CancellationToken.None);
+
+        Assert.That(await cache.GetAsync("#r:discount:50%"), Is.Not.Null);
+        Assert.That(await cache.GetAsync("discount:50%"), Is.Null);
     }
 
     private static DistributedCachingBehavior<CacheablePingRequest, TResponse> CreateBehavior<TResponse>(IDistributedCache cache, DistributedCachingBehaviorOptions options)

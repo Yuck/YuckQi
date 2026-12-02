@@ -4,6 +4,8 @@ using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
 using YuckQi.Application.Core.Aspects.Abstract.Interfaces;
 using YuckQi.Application.Core.Behaviors.Caching.DependencyGraph.Abstract.Interfaces;
+using YuckQi.Application.Core.Behaviors.Caching.DependencyGraph.Exceptions;
+using YuckQi.Application.Core.Behaviors.Caching.Internal;
 
 namespace YuckQi.Application.Core.Behaviors.Caching;
 
@@ -14,20 +16,17 @@ public class DistributedCacheInvalidationBehavior<TRequest, TResponse>(IDistribu
         var stopwatch = Stopwatch.StartNew();
         var response = await next(request, cancellationToken);
 
-        var keys = response.CacheKeys;
-        if (keys is null)
-            return response;
-
-        var expanded = dependencyGraph.GetExpandedCacheKeys(keys);
         var type = typeof(TResponse).Name;
-        foreach (var key in expanded)
+        var keys = GetInvalidationKeys(response, type, stopwatch);
+        var generation = new DistributedCacheGeneration(cache);
+        foreach (var key in keys)
         {
             if (String.IsNullOrWhiteSpace(key))
                 continue;
 
             try
             {
-                await cache.RemoveAsync(key, cancellationToken);
+                await generation.InvalidateAsync(key, cancellationToken);
 
                 logger.LogInformation("Distributed cache invalidated for '{type}' with key '{key}' ({elapsed:g} elapsed).", type, key, stopwatch.Elapsed);
             }
@@ -42,5 +41,40 @@ public class DistributedCacheInvalidationBehavior<TRequest, TResponse>(IDistribu
         }
 
         return response;
+    }
+
+    private IReadOnlyCollection<CacheKey> GetInvalidationKeys(TResponse response, String type, Stopwatch stopwatch)
+    {
+        var seeds = default(IReadOnlySet<CacheKey>);
+        if (response is null)
+            return [];
+
+        try
+        {
+            seeds = response.CacheKeys;
+            if (seeds is null)
+                return [];
+
+            var expanded = dependencyGraph.GetExpandedCacheKeys(seeds);
+            if (expanded is null)
+                return seeds;
+
+            return expanded;
+        }
+        catch (CacheDependencyExpansionException exception)
+        {
+            logger.LogWarning(exception, "Distributed cache dependency expansion partially failed for '{type}'; invalidating the keys that could be expanded ({elapsed:g} elapsed).", type, stopwatch.Elapsed);
+
+            return exception.ExpandedCacheKeys;
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Distributed cache dependency expansion failed for '{type}'; invalidating seed keys only ({elapsed:g} elapsed).", type, stopwatch.Elapsed);
+
+            if (seeds is null)
+                return [];
+
+            return seeds;
+        }
     }
 }

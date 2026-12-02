@@ -17,26 +17,30 @@ Pipeline behaviors are organized by purpose in subfolders and namespaces:
 
 **Caching** (`YuckQi.Application.Core.Behaviors.Caching`)
 
-- **`CacheKey`** &ndash; value object wrapping a cache key string, with implicit conversions to/from `String` (cast to `String` when calling `IMemoryCache`, which takes `Object` keys)
+- **`CacheKey`** &ndash; value object wrapping a cache key string, with implicit conversions to/from `String`
 - **`DistributedCacheInvalidationBehavior<TRequest, TResponse>`** &ndash; Removes keys from `IDistributedCache` after the handler runs when `TResponse` implements `IHasCacheInvalidationKeys`; expands seeds through required `ICacheDependencyGraph`
 - **`DistributedCachingBehavior<TRequest, TResponse>`** &ndash; Uses `IDistributedCache` to cache responses for cacheable requests; configured through `DistributedCachingBehaviorOptions`
 - **`DistributedCachingBehaviorOptions`** &ndash; `CacheDuration` (absolute expiration; `null` for none) and `SerializerOptions` (`JsonSerializerOptions` used to store and read responses; `null` uses System.Text.Json defaults plus the `YuckQi.Domain.Validation` result converters). Has a parameterless constructor and settable properties, so it works with `services.Configure<T>(...)` and configuration binding
 - **`MemoryCacheInvalidationBehavior<TRequest, TResponse>`** &ndash; Removes keys from `IMemoryCache` after the handler runs when `TResponse` implements `IHasCacheInvalidationKeys`; expands seeds through required `ICacheDependencyGraph`
 - **`MemoryCachingBehavior<TRequest, TResponse>`** &ndash; Uses `IMemoryCache` to cache responses for cacheable requests; configured through `MemoryCachingBehaviorOptions`
-- **`MemoryCachingBehaviorOptions`** &ndash; `CacheDuration` (absolute expiration; `null` for none), `SerializerOptions` (`JsonSerializerOptions` used to snapshot responses; `null` uses System.Text.Json defaults plus the `YuckQi.Domain.Validation` result converters) and `Size` (the entry's `MemoryCacheEntryOptions.Size`, default `1`, must not be negative; counts against `MemoryCacheOptions.SizeLimit`). Has a parameterless constructor and settable properties, so it works with `services.Configure<T>(...)` and configuration binding
+- **`MemoryCachingBehaviorOptions`** &ndash; `CacheDuration` (absolute expiration; `null` for none), `SerializerOptions` (`JsonSerializerOptions` used to snapshot responses; `null` uses System.Text.Json defaults plus the `YuckQi.Domain.Validation` result converters) and `Size` (the entry's `MemoryCacheEntryOptions.Size`, default `1`, must not be negative; counts against `MemoryCacheOptions.SizeLimit`; each resource's generation token adds a further `1`). Has a parameterless constructor and settable properties, so it works with `services.Configure<T>(...)` and configuration binding
 
 **Caching dependency graph** (`YuckQi.Application.Core.Behaviors.Caching.DependencyGraph`)
 
 - **`CacheKeyParts`** / **`CacheKeyContext`** &ndash; structured cache key parse result and factory callback context
-- **`CacheDependencyGraph`** &ndash; default `ICacheDependencyGraph` implementation; use `Create(...)` or `Empty`, then register as `ICacheDependencyGraph`
+- **`CacheDependencyGraph`** &ndash; default `ICacheDependencyGraph` implementation; use `Create(...)` or `Empty`, then register as `ICacheDependencyGraph`. When a dependency factory throws, expansion continues with the other factories and then throws `CacheDependencyExpansionException`
 
 **Caching dependency graph builders** (`YuckQi.Application.Core.Behaviors.Caching.DependencyGraph.Builders`)
 
 - **`CacheDependencyGraphBuilder`** / **`CacheResourceDependencyBuilder`** &ndash; fluent configuration of which resources invalidate which dependents
 
+**Caching dependency graph exceptions** (`YuckQi.Application.Core.Behaviors.Caching.DependencyGraph.Exceptions`)
+
+- **`CacheDependencyExpansionException`** &ndash; an `AggregateException` of the factory failures whose `ExpandedCacheKeys` holds every key that could still be expanded; the invalidation behaviors invalidate those keys
+
 **Caching dependency graph factories** (`YuckQi.Application.Core.Behaviors.Caching.DependencyGraph.Factories`)
 
-- **`CacheKeyFactory`** &ndash; creates and parses structured cache keys (`resource`, `resource:identifier`, `resource:identifier;name=value`)
+- **`CacheKeyFactory`** &ndash; creates and parses structured cache keys (`resource`, `resource:identifier`, `resource:identifier;name=value`). Segments are percent-escaped, values are formatted with the invariant culture, and parameters are sorted by name, so `TryParse` returns exactly what `Create` was given
 
 **Logging** (`YuckQi.Application.Core.Behaviors.Logging`)
 
@@ -63,6 +67,15 @@ Upgrading to 10.5.0:
 - Responses that are `null`, or that implement `IHasValidationResults` and contain a result that is not valid, are no longer cached.
 - `MemoryCachingBehavior` sets `MemoryCacheEntryOptions.Size` (`MemoryCachingBehaviorOptions.Size`, default `1`). Before, a memory cache with `SizeLimit` rejected every entry and caching was silently disabled.
 - `DistributedCachingBehavior` and `DistributedCacheInvalidationBehavior` rethrow an `OperationCanceledException` raised after the request's token is canceled. Before, a canceled read fell through to the handler with the canceled token, and invalidation logged one warning per key and returned normally.
+- `CacheKeyFactory.Create` percent-escapes `%`, `:`, `;`, `=` and `#` in the resource, identifier, parameter names and parameter values (`%25`, `%3A`, `%3B`, `%3D`, `%23`), and `TryParse` decodes them. `Create("order", "A;region=eu")` is `order:A%3Bregion%3Deu` and parses back to identifier `A;region=eu`; before, it parsed as identifier `A` with parameter `region=eu`, and dependents were built from the wrong identifier. Keys whose segments contain these characters are spelled differently than before.
+- `CacheKeyFactory.Create` formats identifiers and parameter values with `CultureInfo.InvariantCulture`, and `DateTime`, `DateTimeOffset`, `DateOnly` and `TimeOnly` with the round-trip `"O"` format. Before, they used the current culture, so nodes with different cultures sharing a distributed cache built different keys (`price:1.5` and `price:1,5`).
+- `CacheKeyFactory.Create` sorts parameters by name (ordinal), so `("page", 1), ("size", 20)` and `("size", 20), ("page", 1)` produce the same key. A parameter name given more than once throws `ArgumentException`.
+- `CacheKeyFactory.TryParse` only accepts keys in the form `Create` produces (parameters may be in any order). It returns `false` for segments that are empty or white space, contain an unescaped `%`, `:`, `;`, `=` or `#`, or contain an escape other than the five above, and for repeated parameter names. It no longer trims parameter names and values. Keys it cannot parse are still cached and invalidated exactly, but the dependency graph does not expand them.
+- The caching behaviors store each response under its key plus the current generation token of the key's resource (`order:42#<token>`), and keep the token under `#g:<resource>` (no expiration; in memory, `CacheItemPriority.NeverRemove` and `Size` `1`). Keys `TryParse` rejects are stored under `#r:<key>`, so they cannot collide with tokens or generation-scoped entries. Every cached read first reads the token, which is one more cache round trip for `IDistributedCache`; when the read has to create the token, the entry lookup is skipped. Entries written by earlier versions are not read.
+- Invalidating a resource-only key (`CacheKeyFactory.Create("customer-list")`, or `InvalidatesGlobal("customer-list")`) now removes the resource's generation token, which invalidates every key of that resource, including parameterized ones such as `customer-list:search;page=2`. Before, only the entry stored under exactly `customer-list` was removed and parameterized entries were unreachable. In memory, every entry of the resource is evicted at the same time. In a distributed cache, the resource-only entry is removed and the others stay until they expire. Keys with an identifier are still invalidated one at a time. A seed or dependent without an identifier (for example `Invalidates("order-detail")` from a seed that has none) therefore invalidates the whole resource.
+- Invalidation also removes the entry stored under exactly the `CacheKey`, so entries written by earlier versions (for example by nodes not yet upgraded that share a distributed cache) or written directly are still invalidated. Nodes on earlier versions do not invalidate entries written by 10.5.0; upgrade every node sharing a cache together, or flush the cache after the upgrade.
+- When `MemoryCachingBehavior` cannot store a resource's generation token (a memory cache with `SizeLimit` that is full), the response is returned uncached instead of being stored under a token no later read can find.
+- The invalidation behaviors no longer fail a completed command when reading `CacheKeys` or expanding the dependency graph throws. When some dependency factories throw, `CacheDependencyGraph` still expands the others, and the behaviors log a warning and invalidate every key that was expanded. When expansion fails completely, only the seed keys are invalidated (or nothing, if `CacheKeys` threw). A `null` response is returned without invalidating anything instead of throwing `NullReferenceException`.
 
 ## Caching guide
 
@@ -86,9 +99,9 @@ Use `CacheKeyFactory` so read keys and invalidation seeds share one vocabulary.
 
 | Form | Example | Meaning |
 |------|---------|---------|
-| Resource only | `order-list` | Global / aggregate key (no entity id) |
+| Resource only | `order-list` | Global / aggregate key (no entity id); invalidating it invalidates every key of the resource |
 | Resource + identifier | `order:42` | Entity-scoped key |
-| Resource + identifier + parameters | `order:42;customer=7` | Entity key plus context used when expanding dependents |
+| Resource + identifier + parameters | `order:42;customer=7` | Entity key plus context used when expanding dependents, or a query's arguments |
 
 ```csharp
 using YuckQi.Application.Core.Behaviors.Caching.DependencyGraph.Factories;
@@ -98,15 +111,28 @@ CacheKeyFactory.Create("order", orderId);
 CacheKeyFactory.Create("order", orderId, ("customer", customerId));
 ```
 
-`CacheKey` is a value object over that string. It converts implicitly to/from `String`. When calling `IMemoryCache` (keys are `Object`), cast explicitly so the store receives a `String` rather than a boxed `CacheKey`:
+`CacheKeyFactory` makes keys that mean the same thing compare equal on every node:
 
-```csharp
-cache.Remove((String) key);
-// or
-var cacheKey = (String) key;
-```
+- `%`, `:`, `;`, `=` and `#` inside a segment are percent-escaped (`%25`, `%3A`, `%3B`, `%3D`, `%23`), so any identifier or parameter value round-trips through `Create` and `TryParse`: `Create("order", "A;region=eu")` is `order:A%3Bregion%3Deu`.
+- Identifiers and parameter values are formatted with `CultureInfo.InvariantCulture` (`IFormattable`), and dates and times with the round-trip `"O"` format, so `1.5m` is always `1.5`.
+- Parameters are sorted by name (ordinal), so the order they are passed in does not matter. A name may appear once.
 
-`IDistributedCache` takes `String`, so the implicit conversion is enough at the call site.
+`TryParse` only accepts keys in that form; anything else (for example a hand-written `discount:50%`) is cached and invalidated as an opaque key, without dependency expansion.
+
+`CacheKey` is a value object over that string. It converts implicitly to/from `String`. The behaviors own every cache read, write and removal; the store key for an entry is not the `CacheKey` itself (see *Generations* below), so do not read or remove entries directly.
+
+### Generations
+
+`IMemoryCache` and `IDistributedCache` cannot remove keys by prefix, so a write cannot enumerate every cached page of a search. Instead each resource has a generation token stored in the cache under `#g:<resource>`, and the caching behaviors store a response under its key plus the token (`customer-list:search;page=2#<token>`). Invalidating the resource-only key `customer-list` removes the token; the next read creates a new one, so every entry stored under the old token is no longer reachable.
+
+- Put parameterized queries (lists, searches, pages) under a resource of their own, such as `customer-list`, and invalidate it with `InvalidatesGlobal("customer-list")`. Invalidating `customer` this way would also invalidate every `customer:<id>` entry.
+- Keys with an identifier (`order:42`) are invalidated one at a time, under the current token.
+- Every cached read reads the token first: one more round trip for `IDistributedCache`. A read that has to create the token skips the entry lookup.
+- In memory, entries are linked to their generation and evicted as soon as it is invalidated (or the token is evicted).
+- In a distributed cache, invalidation removes the resource-only entry, but other entries under the old token stay until they expire. Set `CacheDuration` so they do not accumulate.
+- Tokens have no expiration. If one is evicted anyway, the next read creates a new one and the resource's entries are treated as misses. If a memory cache with `SizeLimit` is too full to store a token, responses for that resource are not cached until there is room.
+- Keys `TryParse` rejects have no generation; they are stored under `#r:<key>` and removed as they are.
+- Invalidation also removes anything stored under exactly the `CacheKey`, for entries written by earlier versions or written directly.
 
 ### Configuring the dependency graph
 
@@ -137,7 +163,7 @@ For a seed whose resource is `order` (e.g. `order:42;customer=7`):
 
 | Method | Resulting key(s) |
 |--------|------------------|
-| **`Invalidates("order-detail")`** | Same identifier as the seed → `order-detail:42`. If the seed has no identifier, produces a resource-only key. |
+| **`Invalidates("order-detail")`** | Same identifier as the seed → `order-detail:42`. If the seed has no identifier, produces the resource-only key `order-detail`, which invalidates every `order-detail` key. |
 | **`InvalidatesGlobal("order-list")`** | Always `order-list` (no identifier). |
 | **`InvalidatesFromParameter("customer-summary", "customer")`** | Uses parameter `customer` from the seed → `customer-summary:7`. Skipped if the parameter is missing. |
 | **`Invalidates(ctx => …)`** | Custom single key (`CacheKey?`; return `null` to skip) or many keys (`IEnumerable<CacheKey>`). `CacheKeyContext` exposes `Resource`, `Identifier`, `Parameter(name)`, `Key(...)`, and `Global(...)`. |
@@ -181,7 +207,7 @@ services.AddSingleton<ICacheDependencyGraph>(CacheDependencyGraph.Create(/* … 
 
 1. `MemoryCachingBehavior` / `DistributedCachingBehavior` reads `request.CacheKey`.
 2. **Hit** — returns the cached response; the handler is not invoked. Both behaviors store a JSON snapshot tagged with the response type and return a fresh copy on every hit, so callers can mutate what they get.
-3. **Miss** — invokes `next`, then stores the response (optional absolute expiration from options; the memory behavior also sets the entry `Size`). A response is stored only if it round-trips through `System.Text.Json` unchanged with the configured `SerializerOptions`; otherwise it is returned uncached and a warning is logged. Responses must therefore be serializable data: public settable properties or constructor parameters, and `TResponse` matching the returned type's shape (collection interfaces such as `IReadOnlyList<T>` are fine).
+3. **Miss** — invokes `next`, then stores the response under the key and the resource's current generation token (optional absolute expiration from options; the memory behavior also sets the entry `Size`). If the token could not be read, the response is returned uncached. A response is stored only if it round-trips through `System.Text.Json` unchanged with the configured `SerializerOptions`; otherwise it is returned uncached and a warning is logged. Responses must therefore be serializable data: public settable properties or constructor parameters, and `TResponse` matching the returned type's shape (collection interfaces such as `IReadOnlyList<T>` are fine).
 4. An entry stored for a different `TResponse` under the same key is a miss and is overwritten. Two queries with different response types that share a key evict each other, so give them distinct keys (for example `customer-summary:42` and `customer-detail:42`) and let the dependency graph invalidate both.
 5. `null` responses and responses implementing `IHasValidationResults` with a result that is not valid are returned without being cached. Warnings alone do not prevent caching.
 6. Cache get/set failures are fail-soft (logged; the request still proceeds). Cancellation of the request's token is not a failure: the `OperationCanceledException` propagates.
@@ -190,8 +216,8 @@ services.AddSingleton<ICacheDependencyGraph>(CacheDependencyGraph.Create(/* … 
 
 1. `MemoryCacheInvalidationBehavior` / `DistributedCacheInvalidationBehavior` always invokes `next` first.
 2. Reads `response.CacheKeys` (the seeds).
-3. Calls `dependencyGraph.GetExpandedCacheKeys(seeds)`.
-4. Removes every expanded key from the cache.
+3. Calls `dependencyGraph.GetExpandedCacheKeys(seeds)`. If some dependency factories throw (`CacheDependencyExpansionException`), a warning is logged and the keys that could be expanded are invalidated; if reading the seeds or expanding them fails otherwise, only the seeds are invalidated. The command's response is always returned.
+4. Invalidates every expanded key: a resource-only key removes the resource's generation token (invalidating every key of that resource); any other key removes its entry under the current token. The entry stored under exactly the key, if any, is removed too.
 5. Remove failures are fail-soft (logged; other keys still attempted). Cancellation of the request's token stops the loop and propagates.
 
 Handlers never call the cache APIs directly; behaviors own get/set/remove.
@@ -241,13 +267,14 @@ return new ReviseOrderResponse(
 
 1. Seed: `order:42;customer=7`
 2. Graph expands to: `order:42;customer=7`, `order-list`, `customer-summary:7`
-3. Invalidation behavior removes those three keys from the configured cache
+3. Invalidation behavior removes the `order:42;customer=7` and `customer-summary:7` entries and the `order-list` generation token, so every `order-list` key is invalidated
 
 Subsequent `GetOrderListQuery` and `GetCustomerSummaryQuery` for customer `7` miss cache and re-run their handlers.
 
 ### Practical tips
 
-- Prefer `CacheKeyFactory` everywhere keys are authored so separators and parameter encoding stay consistent.
+- Prefer `CacheKeyFactory` everywhere keys are authored so separators, escaping, culture and parameter order stay consistent.
+- Give list and search queries their own resource and invalidate it globally (see *Generations*).
 - Put on the seed every parameter a dependent edge might need (`InvalidatesFromParameter` / custom factories); missing parameters simply skip that edge.
 - Over-invalidation (clearing a list when one row changes) is intentional for correctness; tune edges if that is too aggressive.
 - `CacheDependencyGraph.Empty` still invalidates exact seeds — useful before you add edges.
