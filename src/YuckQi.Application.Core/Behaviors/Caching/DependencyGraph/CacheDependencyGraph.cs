@@ -1,5 +1,6 @@
 using YuckQi.Application.Core.Behaviors.Caching.DependencyGraph.Abstract.Interfaces;
 using YuckQi.Application.Core.Behaviors.Caching.DependencyGraph.Builders;
+using YuckQi.Application.Core.Behaviors.Caching.DependencyGraph.Exceptions;
 using YuckQi.Application.Core.Behaviors.Caching.DependencyGraph.Factories;
 
 namespace YuckQi.Application.Core.Behaviors.Caching.DependencyGraph;
@@ -32,6 +33,7 @@ public sealed class CacheDependencyGraph : ICacheDependencyGraph
 
         var expanded = new HashSet<CacheKey>();
         var queue = new Queue<CacheKey>();
+        var errors = new List<Exception>();
 
         foreach (var key in keys)
         {
@@ -54,16 +56,26 @@ public sealed class CacheDependencyGraph : ICacheDependencyGraph
             var context = new CacheKeyContext(parts);
             foreach (var factory in factories)
             {
-                foreach (var dependent in factory(context))
+                try
                 {
-                    if (String.IsNullOrWhiteSpace(dependent))
-                        continue;
+                    foreach (var dependent in factory(context))
+                    {
+                        if (String.IsNullOrWhiteSpace(dependent))
+                            continue;
 
-                    if (expanded.Add(dependent))
-                        queue.Enqueue(dependent);
+                        if (expanded.Add(dependent))
+                            queue.Enqueue(dependent);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    errors.Add(exception);
                 }
             }
         }
+
+        if (errors.Count > 0)
+            throw new CacheDependencyExpansionException(expanded, errors);
 
         return expanded;
     }

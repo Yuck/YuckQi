@@ -16,10 +16,13 @@ public class MemoryCachingBehavior<TRequest, TResponse>(IMemoryCache cache, IOpt
         var type = typeof(TRequest).Name;
         var key = (String) request.CacheKey;
         var settings = configuration.Value;
+        var storageKey = default(CacheStorageKey);
 
         try
         {
-            if (cache.TryGetValue(key, out var cached) && cached is Byte[] bytes && CachedResponse.TryDeserialize<TResponse>(bytes, settings.SerializerOptions, out var result))
+            storageKey = await new MemoryCacheGeneration(cache).GetStorageKeyAsync(key, cancellationToken);
+
+            if (storageKey is { IsNew: false } && cache.TryGetValue(storageKey.Value, out var cached) && cached is Byte[] bytes && CachedResponse.TryDeserialize<TResponse>(bytes, settings.SerializerOptions, out var result))
             {
                 logger.LogInformation("Memory cache hit for '{type}' with key '{key}' ({elapsed:g} elapsed).", type, key, stopwatch.Elapsed);
 
@@ -44,10 +47,19 @@ public class MemoryCachingBehavior<TRequest, TResponse>(IMemoryCache cache, IOpt
             return response;
         }
 
+        if (storageKey is null)
+        {
+            logger.LogWarning("Memory cache set skipped for '{type}' with key '{key}' because the cache generation is unavailable ({elapsed:g} elapsed).", type, key, stopwatch.Elapsed);
+
+            return response;
+        }
+
         var options = new MemoryCacheEntryOptions { Size = settings.Size };
         var cacheDuration = settings.CacheDuration;
         if (cacheDuration.HasValue)
             options.SetAbsoluteExpiration(cacheDuration.Value);
+        if (storageKey.ExpirationToken is not null)
+            options.AddExpirationToken(storageKey.ExpirationToken);
 
         try
         {
@@ -58,7 +70,7 @@ public class MemoryCachingBehavior<TRequest, TResponse>(IMemoryCache cache, IOpt
                 return response;
             }
 
-            cache.Set(key, bytes, options);
+            cache.Set(storageKey.Value, bytes, options);
 
             logger.LogInformation("Memory cache set for '{type}' with key '{key}' ({elapsed:g} elapsed).", type, key, stopwatch.Elapsed);
         }
