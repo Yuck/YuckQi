@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Reflection;
+using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
 using YuckQi.Data.DocumentDb.MongoDb.Attributes;
@@ -8,11 +9,9 @@ namespace YuckQi.Data.DocumentDb.MongoDb.Extensions;
 
 public static class DocumentModelExtensions
 {
-    private const String DefaultObjectIdPropertyName = "_id";
-
     private static readonly ConcurrentDictionary<Type, String> CollectionNameByType = new ();
     private static readonly ConcurrentDictionary<Type, String> DatabaseNameByType = new ();
-    private static readonly ConcurrentDictionary<Type, PropertyInfo> IdentifierByType = new ();
+    private static readonly ConcurrentDictionary<Type, BsonMemberMap> IdentifierByType = new ();
 
     public static String? GetCollectionName(this Type? type)
     {
@@ -29,12 +28,14 @@ public static class DocumentModelExtensions
         if (document is null)
             return default;
 
-        var property = GetIdentifierPropertyInfo(typeof(TDocument)) ?? throw new InvalidOperationException($"{typeof(TDocument).Name} identifier property could not be determined.");
-        var value = property.GetValue(document);
+        var member = GetIdentifierMemberMap(typeof(TDocument));
+        var value = member.Getter(document);
+        if (value is null)
+            return default;
         if (value is TIdentifier identifier)
             return identifier;
 
-        throw new InvalidOperationException($"{typeof(TDocument).Name} identifier type {property.PropertyType.Name} does not match declared type {typeof(TIdentifier).Name}.");
+        throw new InvalidOperationException($"{typeof(TDocument).Name} identifier type {member.MemberType.Name} does not match declared type {typeof(TIdentifier).Name}.");
     }
 
     public static StringFieldDefinition<TDocument, TIdentifier?>? GetIdentifierFieldDefinition<TDocument, TIdentifier>(this Type? type)
@@ -45,8 +46,8 @@ public static class DocumentModelExtensions
         if (type != typeof(TDocument))
             throw new ArgumentException($"Type of '{type.FullName}' must match '{typeof(TDocument).Name}'.");
 
-        var propertyInfo = GetIdentifierPropertyInfo(typeof(TDocument));
-        var field = new StringFieldDefinition<TDocument, TIdentifier?>(propertyInfo?.Name);
+        var member = GetIdentifierMemberMap(typeof(TDocument));
+        var field = new StringFieldDefinition<TDocument, TIdentifier?>(member.MemberName);
 
         return field;
     }
@@ -64,19 +65,17 @@ public static class DocumentModelExtensions
         throw new InvalidOperationException($"Type '{type.Name}' is missing the required [{nameof(DatabaseAttribute)}].");
     }
 
-    private static PropertyInfo? GetIdentifierPropertyInfo(Type? type)
+    private static BsonMemberMap GetIdentifierMemberMap(Type type)
     {
-        return type is not null ? IdentifierByType.GetOrAdd(type, IdentifierPropertyInfoValueFactory) : null;
+        return IdentifierByType.GetOrAdd(type, IdentifierMemberMapValueFactory);
     }
 
-    private static PropertyInfo IdentifierPropertyInfoValueFactory(Type type)
+    private static BsonMemberMap IdentifierMemberMapValueFactory(Type type)
     {
-        var property = type.GetProperties()
-                           .Select(t => t.GetCustomAttribute<BsonIdAttribute>() is not null ? t : null)
-                           .SingleOrDefault(t => t is not null) ?? type.GetProperty(DefaultObjectIdPropertyName);
-        if (property is not null)
-            return property;
+        var member = BsonClassMap.LookupClassMap(type).IdMemberMap;
+        if (member is not null)
+            return member;
 
-        throw new InvalidOperationException($"Type '{type.Name}' does not have an identifier property. Apply [{nameof(BsonIdAttribute)}] or define a property named '{DefaultObjectIdPropertyName}'.");
+        throw new InvalidOperationException($"Type '{type.Name}' does not have an identifier member. Apply [{nameof(BsonIdAttribute)}], name a property 'Id', 'id' or '_id', or map one with {nameof(BsonClassMap)}.{nameof(BsonClassMap.MapIdMember)}.");
     }
 }

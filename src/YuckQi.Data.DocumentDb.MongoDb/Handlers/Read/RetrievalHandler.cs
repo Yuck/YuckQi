@@ -22,8 +22,8 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var field = DocumentType.GetIdentifierFieldDefinition<TDocument, TIdentifier>();
         var filter = Builders<TDocument>.Filter.Eq(field, identifier);
-        var reader = collection.FindSync(scope, filter);
-        var document = GetDocument(reader);
+        using var cursor = collection.FindSync(scope, filter, GetSingleDocumentOptions());
+        var document = cursor.ToList().SingleOrDefault();
         var entity = MapToEntity(document);
 
         return entity;
@@ -37,8 +37,9 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var field = DocumentType.GetIdentifierFieldDefinition<TDocument, TIdentifier>();
         var filter = Builders<TDocument>.Filter.Eq(field, identifier);
-        var reader = await collection.FindAsync(scope, filter, cancellationToken: cancellationToken);
-        var document = GetDocument(reader);
+        using var cursor = await collection.FindAsync(scope, filter, GetSingleDocumentOptions(), cancellationToken);
+        var documents = await cursor.ToListAsync(cancellationToken);
+        var document = documents.SingleOrDefault();
         var entity = MapToEntity(document);
 
         return entity;
@@ -51,8 +52,8 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = parameters.ToFilterDefinition<TDocument>();
-        var reader = collection.FindSync(scope, filter);
-        var document = GetDocument(reader);
+        using var cursor = collection.FindSync(scope, filter, GetSingleDocumentOptions());
+        var document = cursor.ToList().SingleOrDefault();
         var entity = MapToEntity(document);
 
         return entity;
@@ -65,8 +66,9 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = parameters.ToFilterDefinition<TDocument>();
-        var reader = await collection.FindAsync(scope, filter, cancellationToken: cancellationToken);
-        var document = GetDocument(reader);
+        using var cursor = await collection.FindAsync(scope, filter, GetSingleDocumentOptions(), cancellationToken);
+        var documents = await cursor.ToListAsync(cancellationToken);
+        var document = documents.SingleOrDefault();
         var entity = MapToEntity(document);
 
         return entity;
@@ -79,8 +81,8 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = parameters.ToFilterDefinition<TDocument>();
-        var reader = collection.FindSync(scope, filter);
-        var documents = GetDocuments(reader);
+        using var cursor = collection.FindSync(scope, filter);
+        var documents = cursor.ToList();
         var entities = MapToEntityCollection(documents);
 
         return entities;
@@ -93,25 +95,15 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = parameters.ToFilterDefinition<TDocument>();
-        var reader = await collection.FindAsync(scope, filter, cancellationToken: cancellationToken);
-        var documents = GetDocuments(reader);
+        using var cursor = await collection.FindAsync(scope, filter, cancellationToken: cancellationToken);
+        var documents = await cursor.ToListAsync(cancellationToken);
         var entities = MapToEntityCollection(documents);
 
         return entities;
     }
 
-    private static TDocument? GetDocument(IAsyncCursor<TDocument> reader)
+    private static FindOptions<TDocument> GetSingleDocumentOptions()
     {
-        return reader.MoveNext() ? reader.Current.SingleOrDefault() : default;
-    }
-
-    private static IEnumerable<TDocument> GetDocuments(IAsyncCursor<TDocument> reader)
-    {
-        var documents = new List<TDocument>();
-
-        while (reader.MoveNext())
-            documents.AddRange(reader.Current);
-
-        return documents;
+        return new FindOptions<TDocument> { Limit = 2 };
     }
 }

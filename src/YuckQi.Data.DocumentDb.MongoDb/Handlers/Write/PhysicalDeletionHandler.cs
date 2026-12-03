@@ -1,4 +1,5 @@
 using MongoDB.Driver;
+using YuckQi.Data.DocumentDb.MongoDb.Exceptions;
 using YuckQi.Data.DocumentDb.MongoDb.Extensions;
 using YuckQi.Data.Handlers.Write.Abstract;
 using YuckQi.Domain.Entities.Abstract.Interfaces;
@@ -10,6 +11,8 @@ public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope> : Physi
 
 public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMapper? mapper = null) : PhysicalDeletionHandlerBase<TDomainEntity, TIdentifier, TScope?, TDocument>(mapper) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?
 {
+    private const String Operation = "delete";
+
     private static readonly Type DocumentType = typeof(TDocument);
 
     protected override Boolean DoDelete(TDomainEntity entity, TScope? scope)
@@ -18,10 +21,7 @@ public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TDocume
 
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
-        var document = GetDocument(entity);
-        var field = DocumentType.GetIdentifierFieldDefinition<TDocument, TIdentifier>();
-        var identifier = document is not null ? document.GetIdentifier<TDocument, TIdentifier>() : default;
-        var filter = Builders<TDocument>.Filter.Eq(field, identifier);
+        var filter = GetIdentifierFilter(entity);
         var result = collection.DeleteOne(scope, filter);
 
         return result.DeletedCount > 0;
@@ -33,20 +33,20 @@ public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TDocume
 
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
-        var document = GetDocument(entity);
-        var field = DocumentType.GetIdentifierFieldDefinition<TDocument, TIdentifier>();
-        var identifier = document is not null ? document.GetIdentifier<TDocument, TIdentifier>() : default;
-        var filter = Builders<TDocument>.Filter.Eq(field, identifier);
+        var filter = GetIdentifierFilter(entity);
         var result = await collection.DeleteOneAsync(scope, filter, cancellationToken: cancellationToken);
 
         return result.DeletedCount > 0;
     }
 
-    private TDocument? GetDocument(TDomainEntity entity)
+    private FilterDefinition<TDocument> GetIdentifierFilter(TDomainEntity entity)
     {
-        if (entity is TDocument document)
-            return document;
+        var document = MapToData(entity) ?? throw new DocumentMappingException<TDomainEntity, TDocument>(Operation);
+        var field = DocumentType.GetIdentifierFieldDefinition<TDocument, TIdentifier>();
+        var identifier = document.GetIdentifier<TDocument, TIdentifier>();
+        if (! EqualityComparer<TIdentifier>.Default.Equals(entity.Identifier, identifier))
+            throw new DocumentMappingException<TDomainEntity, TDocument>(Operation, entity.Identifier, identifier);
 
-        return Mapper is not null ? Mapper.Map<TDocument>(entity) : default;
+        return Builders<TDocument>.Filter.Eq(field, identifier);
     }
 }

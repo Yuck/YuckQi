@@ -1,8 +1,11 @@
+using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
 using Moq;
 using NUnit.Framework;
 using YuckQi.Data.DocumentDb.MongoDb.Attributes;
+using YuckQi.Data.DocumentDb.MongoDb.Exceptions;
 using YuckQi.Data.DocumentDb.MongoDb.Handlers.Write;
 using YuckQi.Data.Exceptions;
 using YuckQi.Data.Handlers.Write.Options;
@@ -181,22 +184,142 @@ public class CreationHandlerTests
         collection.Verify(t => t.InsertMany(It.IsAny<IClientSessionHandle>(), It.IsAny<IEnumerable<SurLaTableDocument>>(), It.IsAny<InsertManyOptions>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Test]
+    public void Create_Batch_WithMapper_SetsGeneratedIdentifiersOnEntities()
+    {
+        var collection = new Mock<IMongoCollection<SurLaTableMappedDocument>>();
+        var scope = CreateMockScope(collection);
+        var handler = new CreationHandler<SurLaTable, Int32, IClientSessionHandle, SurLaTableMappedDocument>(null, CreateMockMapper(2).Object);
+        var entities = new[] { new SurLaTable(), new SurLaTable() };
+
+        collection.Setup(t => t.InsertMany(scope.Object, It.IsAny<IEnumerable<SurLaTableMappedDocument>>(), It.IsAny<InsertManyOptions>(), It.IsAny<CancellationToken>()))
+                  .Callback<IClientSessionHandle, IEnumerable<SurLaTableMappedDocument>, InsertManyOptions, CancellationToken>((_, documents, _, _) => GenerateIdentifiers(documents));
+
+        var result = handler.Create(entities, scope.Object).Select(t => t.Identifier);
+
+        Assert.That(result, Is.EqualTo(new[] { 10, 11 }));
+    }
+
+    [Test]
+    public async Task Create_Batch_Async_WithMapper_SetsGeneratedIdentifiersOnEntities()
+    {
+        var collection = new Mock<IMongoCollection<SurLaTableMappedDocument>>();
+        var scope = CreateMockScope(collection);
+        var handler = new CreationHandler<SurLaTable, Int32, IClientSessionHandle, SurLaTableMappedDocument>(null, CreateMockMapper(2).Object);
+        var entities = new[] { new SurLaTable(), new SurLaTable() };
+
+        collection.Setup(t => t.InsertManyAsync(scope.Object, It.IsAny<IEnumerable<SurLaTableMappedDocument>>(), It.IsAny<InsertManyOptions>(), It.IsAny<CancellationToken>()))
+                  .Callback<IClientSessionHandle, IEnumerable<SurLaTableMappedDocument>, InsertManyOptions, CancellationToken>((_, documents, _, _) => GenerateIdentifiers(documents))
+                  .Returns(Task.CompletedTask);
+
+        var result = (await handler.Create(entities, scope.Object, CancellationToken.None)).Select(t => t.Identifier);
+
+        Assert.That(result, Is.EqualTo(new[] { 10, 11 }));
+    }
+
+    [Test]
+    public void Create_Batch_WithUnsetIdentifier_DeletesEveryInsertedDocumentAndThrowsCreationException()
+    {
+        var collection = new Mock<IMongoCollection<SurLaTableMappedDocument>>();
+        var scope = CreateMockScope(collection);
+        var filters = new List<FilterDefinition<SurLaTableMappedDocument>>();
+        var handler = new CreationHandler<SurLaTable, Int32, IClientSessionHandle, SurLaTableMappedDocument>(null, CreateMockMapper(2).Object);
+
+        collection.Setup(t => t.InsertMany(scope.Object, It.IsAny<IEnumerable<SurLaTableMappedDocument>>(), It.IsAny<InsertManyOptions>(), It.IsAny<CancellationToken>()))
+                  .Callback<IClientSessionHandle, IEnumerable<SurLaTableMappedDocument>, InsertManyOptions, CancellationToken>((_, documents, _, _) => documents.First().Id = 10);
+        collection.Setup(t => t.DeleteMany(scope.Object, Capture.In(filters), It.IsAny<DeleteOptions>(), It.IsAny<CancellationToken>()));
+
+        Assert.Throws<CreationException<SurLaTable>>(() => handler.Create([new SurLaTable(), new SurLaTable()], scope.Object));
+        Assert.That(RenderFilter(filters.Single()), Is.EqualTo(new BsonDocument("_id", new BsonDocument("$in", new BsonArray { 10, 0 }))));
+    }
+
+    [Test]
+    public async Task Create_Batch_Async_WithUnsetIdentifier_DeletesEveryInsertedDocumentAndThrowsCreationException()
+    {
+        var collection = new Mock<IMongoCollection<SurLaTableMappedDocument>>();
+        var scope = CreateMockScope(collection);
+        var handler = new CreationHandler<SurLaTable, Int32, IClientSessionHandle, SurLaTableMappedDocument>(null, CreateMockMapper(1).Object);
+
+        await Assert.ThrowsAsync<CreationException<SurLaTable>>(async () => await handler.Create([new SurLaTable()], scope.Object, CancellationToken.None));
+
+        collection.Verify(t => t.DeleteManyAsync(scope.Object, It.IsAny<FilterDefinition<SurLaTableMappedDocument>>(), It.IsAny<DeleteOptions>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Test]
+    public void Create_Batch_WithMapperReturningFewerDocuments_ThrowsDocumentMappingExceptionWithoutInserting()
+    {
+        var collection = new Mock<IMongoCollection<SurLaTableMappedDocument>>();
+        var scope = CreateMockScope(collection);
+        var handler = new CreationHandler<SurLaTable, Int32, IClientSessionHandle, SurLaTableMappedDocument>(null, CreateMockMapper(1).Object);
+
+        Assert.Throws<DocumentMappingException<SurLaTable, SurLaTableMappedDocument>>(() => handler.Create([new SurLaTable(), new SurLaTable()], scope.Object));
+
+        collection.Verify(t => t.InsertMany(It.IsAny<IClientSessionHandle>(), It.IsAny<IEnumerable<SurLaTableMappedDocument>>(), It.IsAny<InsertManyOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Test]
+    public void Create_Batch_WithNoEntities_DoesNotInsert()
+    {
+        var collection = new Mock<IMongoCollection<SurLaTableDocument>>();
+        var scope = CreateMockScope(collection);
+        var handler = new CreationHandler<SurLaTableDocument, Int32, IClientSessionHandle>();
+
+        var result = handler.Create([], scope.Object);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result, Is.Empty);
+            collection.Verify(t => t.InsertMany(It.IsAny<IClientSessionHandle>(), It.IsAny<IEnumerable<SurLaTableDocument>>(), It.IsAny<InsertManyOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+    }
+
+    private static Mock<IMapper> CreateMockMapper(Int32 documentCount)
+    {
+        var mapper = new Mock<IMapper>();
+
+        mapper.Setup(t => t.Map<IReadOnlyCollection<SurLaTableMappedDocument>>(It.IsAny<Object>())).Returns(() => Enumerable.Range(0, documentCount).Select(_ => new SurLaTableMappedDocument()).ToList());
+
+        return mapper;
+    }
+
     private static Mock<IClientSessionHandle> CreateMockScope()
     {
         return CreateMockScope(new Mock<IMongoCollection<SurLaTableDocument>>());
     }
 
-    private static Mock<IClientSessionHandle> CreateMockScope(Mock<IMongoCollection<SurLaTableDocument>> collection)
+    private static Mock<IClientSessionHandle> CreateMockScope<TDocument>(Mock<IMongoCollection<TDocument>> collection)
     {
         var database = new Mock<IMongoDatabase>();
         var client = new Mock<IMongoClient>();
         var scope = new Mock<IClientSessionHandle>();
 
-        database.Setup(t => t.GetCollection<SurLaTableDocument>(It.IsAny<String>(), It.IsAny<MongoCollectionSettings>())).Returns(collection.Object);
+        database.Setup(t => t.GetCollection<TDocument>(It.IsAny<String>(), It.IsAny<MongoCollectionSettings>())).Returns(collection.Object);
         client.Setup(t => t.GetDatabase(It.IsAny<String>(), It.IsAny<MongoDatabaseSettings>())).Returns(database.Object);
         scope.Setup(t => t.Client).Returns(client.Object);
 
         return scope;
+    }
+
+    private static void GenerateIdentifiers(IEnumerable<SurLaTableMappedDocument> documents)
+    {
+        var identifier = 10;
+
+        foreach (var document in documents)
+            document.Id = identifier++;
+    }
+
+    private static BsonDocument RenderFilter<TDocument>(FilterDefinition<TDocument> filter)
+    {
+        var registry = BsonSerializer.SerializerRegistry;
+
+        return filter.Render(new RenderArgs<TDocument>(registry.GetSerializer<TDocument>(), registry));
+    }
+
+    public class SurLaTable : IDomainEntity<Int32>, ICreationMoment
+    {
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
+
+        public Int32 Identifier { get; set; }
     }
 
     [Database("TestDb")]
@@ -206,6 +329,15 @@ public class CreationHandlerTests
         public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 
         [BsonId] public Int32 Identifier { get; set; }
+
+        public String Name { get; set; } = String.Empty;
+    }
+
+    [Database("TestDb")]
+    [Collection("TestCollection")]
+    public class SurLaTableMappedDocument
+    {
+        public Int32 Id { get; set; }
 
         public String Name { get; set; } = String.Empty;
     }

@@ -1,5 +1,7 @@
 using MongoDB.Driver;
+using YuckQi.Data.DocumentDb.MongoDb.Exceptions;
 using YuckQi.Data.DocumentDb.MongoDb.Extensions;
+using YuckQi.Data.Exceptions;
 using YuckQi.Data.Handlers.Write.Abstract;
 using YuckQi.Data.Handlers.Write.Options;
 using YuckQi.Domain.Aspects.Abstract.Interfaces;
@@ -12,6 +14,8 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope>(CreationOptions
 
 public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(CreationOptions<TIdentifier>? options = null, IMapper? mapper = null) : CreationHandlerBase<TDomainEntity, TIdentifier, TScope?, TDocument>(options, mapper) where TDomainEntity : IDomainEntity<TIdentifier>, ICreationMoment where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?
 {
+    private const String Operation = "create";
+
     private static readonly Type DocumentType = typeof(TDocument);
 
     public override IEnumerable<TDomainEntity> Create(IEnumerable<TDomainEntity> entities, TScope? scope)
@@ -19,13 +23,22 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
         ArgumentNullException.ThrowIfNull(scope);
 
         var list = entities.Select(PreProcess).ToList();
+        if (list.Count == 0)
+            return list;
+
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
-        var documents = MapToDataCollection(list) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entities to {typeof(TDocument).Name} documents.");
+        var documents = MapToDocuments(list);
 
         collection.InsertMany(scope, documents);
 
-        return list;
+        var identifiers = GetCreatedIdentifiers(documents);
+        if (identifiers is not null)
+            return list.Zip(identifiers, SetIdentifier).ToList();
+
+        collection.DeleteMany(scope, GetInsertedDocumentsFilter(documents));
+
+        throw new CreationException<TDomainEntity>();
     }
 
     public override async Task<IEnumerable<TDomainEntity>> Create(IEnumerable<TDomainEntity> entities, TScope? scope, CancellationToken cancellationToken)
@@ -33,13 +46,22 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
         ArgumentNullException.ThrowIfNull(scope);
 
         var list = entities.Select(PreProcess).ToList();
+        if (list.Count == 0)
+            return list;
+
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
-        var documents = MapToDataCollection(list) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entities to {typeof(TDocument).Name} documents.");
+        var documents = MapToDocuments(list);
 
         await collection.InsertManyAsync(scope, documents, cancellationToken: cancellationToken);
 
-        return list;
+        var identifiers = GetCreatedIdentifiers(documents);
+        if (identifiers is not null)
+            return list.Zip(identifiers, SetIdentifier).ToList();
+
+        await collection.DeleteManyAsync(scope, GetInsertedDocumentsFilter(documents), cancellationToken: CancellationToken.None);
+
+        throw new CreationException<TDomainEntity>();
     }
 
     protected override TIdentifier? DoCreate(TDomainEntity entity, TScope? scope)
@@ -48,7 +70,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
 
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
-        var document = MapToData(entity) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entity to {typeof(TDocument).Name} document.");
+        var document = MapToData(entity) ?? throw new DocumentMappingException<TDomainEntity, TDocument>(Operation);
 
         collection.InsertOne(scope, document);
 
@@ -67,7 +89,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
 
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
-        var document = MapToData(entity) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entity to {typeof(TDocument).Name} document.");
+        var document = MapToData(entity) ?? throw new DocumentMappingException<TDomainEntity, TDocument>(Operation);
 
         await collection.InsertOneAsync(scope, document, cancellationToken: cancellationToken);
 
@@ -80,10 +102,50 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
         return default;
     }
 
+    private IReadOnlyList<TIdentifier>? GetCreatedIdentifiers(IEnumerable<TDocument> documents)
+    {
+        var identifiers = new List<TIdentifier>();
+
+        foreach (var document in documents)
+        {
+            var identifier = document.GetIdentifier<TDocument, TIdentifier>();
+            if (! IsIdentifierSet(identifier))
+                return null;
+
+            identifiers.Add(identifier);
+        }
+
+        return identifiers;
+    }
+
     private static FilterDefinition<TDocument> GetIdentifierFilter(TIdentifier? identifier)
     {
         var field = DocumentType.GetIdentifierFieldDefinition<TDocument, TIdentifier>();
 
         return Builders<TDocument>.Filter.Eq(field, identifier);
+    }
+
+    private static FilterDefinition<TDocument> GetInsertedDocumentsFilter(IEnumerable<TDocument> documents)
+    {
+        var field = DocumentType.GetIdentifierFieldDefinition<TDocument, TIdentifier>();
+        var identifiers = documents.Select(t => t.GetIdentifier<TDocument, TIdentifier>()).Distinct();
+
+        return Builders<TDocument>.Filter.In(field, identifiers);
+    }
+
+    private IReadOnlyList<TDocument> MapToDocuments(IReadOnlyCollection<TDomainEntity> entities)
+    {
+        var documents = MapToDataCollection(entities)?.ToList();
+        if (documents is null || documents.Count != entities.Count || documents.Any(t => t is null))
+            throw new DocumentMappingException<TDomainEntity, TDocument>(Operation);
+
+        return documents;
+    }
+
+    private static TDomainEntity SetIdentifier(TDomainEntity entity, TIdentifier identifier)
+    {
+        entity.Identifier = identifier;
+
+        return entity;
     }
 }
