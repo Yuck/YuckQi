@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
@@ -233,6 +235,122 @@ public class FilterCriteriaExtensionTests
         var definition = criteria.ToFilterDefinition<SurLaTableRecord>();
 
         Assert.That(definition, Is.Not.Null);
+    }
+
+    [Test]
+    public void FilterCriteria_Contains_RendersCaseInsensitiveRegex()
+    {
+        var criteria = new[] { new FilterCriteria("Name", FilterOperation.Contains, "abc") };
+        var query = Render(criteria);
+        var expression = query["Name"].AsBsonRegularExpression;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(query.ElementCount, Is.EqualTo(1));
+            Assert.That(expression.Pattern, Is.EqualTo("abc"));
+            Assert.That(expression.Options, Is.EqualTo("i"));
+        }
+    }
+
+    [Test]
+    public void FilterCriteria_Contains_EscapesRegexMetacharacters()
+    {
+        var text = @"a.b*c+d?(e)[f]{g}^h$i|j\k#l m";
+        var criteria = new[] { new FilterCriteria("Name", FilterOperation.Contains, text) };
+        var pattern = Render(criteria)["Name"].AsBsonRegularExpression.Pattern;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(pattern, Is.EqualTo(@"a\.b\*c\+d\?\(e\)\[f]\{g}\^h\$i\|j\\k\#l\ m"));
+            Assert.That(Regex.IsMatch($"before {text.ToUpperInvariant()} after", pattern, RegexOptions.IgnoreCase), Is.True);
+            Assert.That(Regex.IsMatch("aXbbbccd(e)f{g}^h$i|j\\k#l m", pattern, RegexOptions.IgnoreCase), Is.False);
+        }
+    }
+
+    [Test]
+    public void FilterCriteria_Contains_WithNullCharacter_SerializesToBson()
+    {
+        var criteria = new[] { new FilterCriteria("Name", FilterOperation.Contains, "a\0b") };
+        var query = Render(criteria);
+        var pattern = query["Name"].AsBsonRegularExpression.Pattern;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(pattern, Is.EqualTo(@"a\x00b"));
+            Assert.That(Regex.IsMatch("xA\0By", pattern, RegexOptions.IgnoreCase), Is.True);
+            Assert.That(() => query.ToBson(), Throws.Nothing);
+        }
+    }
+
+    [Test]
+    [SetCulture("de-DE")]
+    public void FilterCriteria_Contains_WithNonStringValue_UsesCurrentCulture()
+    {
+        var criteria = new[] { new FilterCriteria("Name", FilterOperation.Contains, 1.5m) };
+        var pattern = Render(criteria)["Name"].AsBsonRegularExpression.Pattern;
+
+        Assert.That(pattern, Is.EqualTo("1,5"));
+    }
+
+    [Test]
+    public void FilterCriteria_Contains_WithNullValue_IsNotValid()
+    {
+        var criteria = new[] { new FilterCriteria("Name", FilterOperation.Contains, null) };
+
+        Assert.Throws<ArgumentException>(() => criteria.ToFilterDefinition<SurLaTableRecord>());
+    }
+
+    [Test]
+    public void FilterCriteria_In_WithByteArrayValue_IsNotValid()
+    {
+        var criteria = new[] { new FilterCriteria("Name", FilterOperation.In, new Byte[] { 1, 2 }) };
+
+        Assert.Throws<ArgumentException>(() => criteria.ToFilterDefinition<SurLaTableRecord>());
+    }
+
+    [Test]
+    public void FilterCriteria_In_WithNullMember_RendersNull()
+    {
+        var criteria = new[] { new FilterCriteria("Name", FilterOperation.In, new[] { "ABC", null }) };
+        var query = Render(criteria);
+
+        Assert.That(query.ToString(), Is.EqualTo("{ \"Name\" : { \"$in\" : [\"ABC\", null] } }"));
+    }
+
+    [Test]
+    public void FilterCriteria_In_WithStringValue_IsNotValid()
+    {
+        var criteria = new[] { new FilterCriteria("Name", FilterOperation.In, "ABC") };
+
+        Assert.Throws<ArgumentException>(() => criteria.ToFilterDefinition<SurLaTableRecord>());
+    }
+
+    [Test]
+    public void FilterCriteria_In_WithStringCollection_IsValid()
+    {
+        var criteria = new[] { new FilterCriteria("Name", FilterOperation.In, new List<String> { "ABC", "DEF" }) };
+        var query = Render(criteria);
+
+        Assert.That(query.ToString(), Is.EqualTo("{ \"Name\" : { \"$in\" : [\"ABC\", \"DEF\"] } }"));
+    }
+
+    [Test]
+    public void FilterCriteria_UnknownOperation_IsNotValid()
+    {
+        var criteria = new[] { new FilterCriteria("Name", FilterOperation.Unknown, "ABC") };
+
+        var exception = Assert.Throws<ArgumentOutOfRangeException>(() => criteria.ToFilterDefinition<SurLaTableRecord>());
+
+        Assert.That(exception?.ParamName, Is.EqualTo("parameters"));
+    }
+
+    private static BsonDocument Render(IEnumerable<FilterCriteria> criteria)
+    {
+        var definition = criteria.ToFilterDefinition<SurLaTableRecord>() ?? throw new InvalidOperationException();
+        var registry = BsonSerializer.SerializerRegistry;
+        var serializer = registry.GetSerializer<SurLaTableRecord>();
+
+        return definition.Render(new RenderArgs<SurLaTableRecord>(serializer, registry));
     }
 
     public class SurLaTableRecord

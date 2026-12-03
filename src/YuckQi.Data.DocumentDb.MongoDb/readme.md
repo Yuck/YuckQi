@@ -13,11 +13,18 @@ Provides concrete handler implementations that operate over an `IClientSessionHa
 - **`SearchHandler`** &ndash; paginated document search
 - **`UnitOfWork`** &ndash; unit of work backed by `IClientSessionHandle`; see [Sessions and transactions](#sessions-and-transactions)
 - **`DatabaseAttribute`** / **`CollectionAttribute`** &ndash; attributes for specifying database and collection names on document types
-- **`DocumentModelExtensions`** / **`FilterDefinitionExtensions`** &ndash; helpers for collection resolution and filter translation
+- **`DocumentModelExtensions`** / **`FilterCriteriaExtensions`** &ndash; helpers for collection resolution and filter translation; see [Filtering](#filtering)
 
 All handlers provide overloads with an explicit `TDocument` type parameter for domain-to-document mapping.
 
 A single-entity `Create` whose inserted document has an unset `_id` (`null`, or `0` / `Guid.Empty` for value types unless `CreationOptions` is created with `allowDefaultIdentifier: true`) deletes that document in the same session before throwing `CreationException`.
+
+## Filtering
+
+`FilterCriteriaExtensions.ToFilterDefinition` translates `FilterCriteria` into a MongoDB `FilterDefinition`, combining every criterion with `$and`.
+
+- `Contains` is a case-insensitive substring match, the same as MemDb and the Dapper providers. It becomes a `$regex` with the `i` option, and regex metacharacters (and `\0`, which BSON cannot hold in a pattern) in the value are escaped so they match literally. A value that is not a `String` is converted with `Convert.ToString` in the current culture, as in MemDb and the Dapper providers. Like `$regex` itself, it only matches string fields (or strings inside array fields), so unlike MemDb it never matches a number or other non-string field; a `null` value throws `ArgumentException`.
+- `In` becomes `$in`, so a `null` member matches documents where the field is `null` or missing. Its value must be a collection: a `String` or `Byte[]` throws `ArgumentException` instead of being split into characters or bytes, as does any value that is not `IEnumerable`.
 
 ## Sessions and transactions
 
@@ -37,6 +44,8 @@ Upgrading to 10.5.0:
 - `UnitOfWork` now starts a transaction with its session by default, so writes are only persisted by `SaveChanges` and disposing an unsaved unit of work rolls them back. Pass `transactional: false` to keep the old behaviour, which you also need against a standalone server. Do not call `Scope.StartTransaction()` yourself while `transactional` is `true`; the transaction has already been started.
 - `RetrievalHandler` and `SearchHandler` now read within the scope's session, so inside a transaction they see its uncommitted writes. Inside the default transaction they read from the primary even if the client or collection prefers secondaries; pass `transactional: false` to keep secondary reads.
 - `SaveChanges` disposes the committed session instead of abandoning it, and no longer starts a new session until `Scope` is read again.
+- `FilterOperation.Contains` is now supported, as a case-insensitive substring match, and so are `String.Contains` calls in the expressions passed to `Get`, `GetList` and `Search`. Both used to throw `ArgumentOutOfRangeException`.
+- `FilterOperation.In` with a `String` or `Byte[]` value now throws `ArgumentException`. A string used to be split into its characters, so `In` with `"ABC"` matched `"A"`, `"B"` or `"C"`.
 
 ## Dependencies
 
