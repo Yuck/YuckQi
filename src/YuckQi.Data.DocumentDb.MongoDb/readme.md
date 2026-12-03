@@ -17,7 +17,15 @@ Provides concrete handler implementations that operate over an `IClientSessionHa
 
 All handlers provide overloads with an explicit `TDocument` type parameter for domain-to-document mapping.
 
-A single-entity `Create` whose inserted document has an unset `_id` (`null`, or `0` / `Guid.Empty` for value types unless `CreationOptions` is created with `allowDefaultIdentifier: true`) deletes that document in the same session before throwing `CreationException`.
+The identifier is the member the driver maps to `_id`: one marked `[BsonId]`, one named `Id`, `id` or `_id`, or one set with `BsonClassMap.MapIdMember`. A document type without one throws `InvalidOperationException`.
+
+`Create` whose inserted document has an unset `_id` (`null`, or `0` / `Guid.Empty` for value types unless `CreationOptions` is created with `allowDefaultIdentifier: true`) deletes that document in the same session before throwing `CreationException`. A batch `Create` inserts every document with one `InsertMany` and then sets each entity's `Identifier` from its document, so identifiers the driver generates or the mapper assigns reach the entities; when any document's `_id` is unset, every document of the batch is deleted again in the same session and `CreationException` is thrown.
+
+A batch `Revise` replaces every document with one `BulkWrite`. When fewer documents match than were sent, it looks up which one is missing and throws `RevisionException` with that entity's identifier. With an unacknowledged write concern the match count is unknown, so missing documents are not reported.
+
+`Create`, `Revise` and `Delete` throw `DocumentMappingException<TDomainEntity, TDocument>` (an `InvalidOperationException`) when the mapper returns `null`, or a different number of documents than entities, before anything is sent. `Revise` and `Delete` also throw it when the mapped document's `_id` differs from the entity's `Identifier`, so a mapper that drops the identifier cannot replace or delete the document whose `_id` is `0` or `null`.
+
+`Get` reads at most two documents and throws `InvalidOperationException` when both match. Every read consumes its cursor asynchronously in the async overloads and disposes it.
 
 ## Filtering
 
@@ -46,6 +54,13 @@ Upgrading to 10.5.0:
 - `SaveChanges` disposes the committed session instead of abandoning it, and no longer starts a new session until `Scope` is read again.
 - `FilterOperation.Contains` is now supported, as a case-insensitive substring match, and so are `String.Contains` calls in the expressions passed to `Get`, `GetList` and `Search`. Both used to throw `ArgumentOutOfRangeException`.
 - `FilterOperation.In` with a `String` or `Byte[]` value now throws `ArgumentException`. A string used to be split into its characters, so `In` with `"ABC"` matched `"A"`, `"B"` or `"C"`.
+- Document types whose identifier follows the driver's conventions, such as `public ObjectId Id { get; set; }`, or is set with `BsonClassMap.MapIdMember`, now work without `[BsonId]`. They used to throw "does not have an identifier property".
+- `Delete` throws when the entity cannot be mapped to a document, instead of deleting the document whose `_id` is `0` or `null`. `Delete` and `Revise` also throw `DocumentMappingException` when the mapped document's `_id` differs from the entity's `Identifier`.
+- A batch `Create` now sets each entity's `Identifier` from its inserted document. When an `_id` is unset it deletes every document of the batch and throws `CreationException`. Creating an empty batch no longer calls `InsertMany`, which threw.
+- A batch `Revise` now sends one `BulkWrite` instead of one `ReplaceOne` per document, and throws `RevisionException` when a document does not exist. It used to ignore missing documents. Revising an empty batch sends nothing.
+- A mapper returning `null` now throws `DocumentMappingException<TDomainEntity, TDocument>`, which is still an `InvalidOperationException`.
+- `Get` with filter criteria now throws whenever more than one document matches. It used to look only at the first batch the server returned, so matches in later batches went unnoticed.
+- The async `Get` and `GetList` overloads no longer fetch later batches synchronously, and every read disposes its cursor instead of leaving it open on the server until it times out.
 
 ## Dependencies
 

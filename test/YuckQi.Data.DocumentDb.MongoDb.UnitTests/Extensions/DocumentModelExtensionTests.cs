@@ -12,6 +12,16 @@ public class DocumentModelExtensionTests
     private static readonly SurLaTableDocument? NullSurLaTableRecord = null;
     private static readonly Type? NullType = null;
 
+    [OneTimeSetUp]
+    public void RegisterClassMaps()
+    {
+        BsonClassMap.TryRegisterClassMap<ClassMappedDocument>(map =>
+        {
+            map.AutoMap();
+            map.MapIdMember(t => t.Key);
+        });
+    }
+
     [Test]
     public void GetCollectionName_WithNullType_IsNull()
     {
@@ -149,6 +159,26 @@ public class DocumentModelExtensionTests
     }
 
     [Test]
+    public void GetIdentifier_WithClassMapIdMember_ReturnsIdentifier()
+    {
+        var document = new ClassMappedDocument { Key = 5, Name = "test" };
+
+        var result = document.GetIdentifier<ClassMappedDocument, Int32>();
+
+        Assert.That(result, Is.EqualTo(5));
+    }
+
+    [Test]
+    public void GetIdentifier_WithIdConvention_ReturnsIdentifier()
+    {
+        var document = new ConventionDocument { Id = 7, Name = "test" };
+
+        var result = document.GetIdentifier<ConventionDocument, Int32>();
+
+        Assert.That(result, Is.EqualTo(7));
+    }
+
+    [Test]
     public void GetIdentifier_WithMismatchedIdentifierType_ThrowsInvalidOperationException()
     {
         var document = new SurLaTableDocument { Id = 1, Name = "test" };
@@ -162,6 +192,54 @@ public class DocumentModelExtensionTests
         var document = new UndecoratedDocument { Name = "test" };
 
         Assert.Throws<InvalidOperationException>(() => document.GetIdentifier<UndecoratedDocument, Int32>());
+    }
+
+    [Test]
+    public void GetIdentifier_WithNullIdentifierValue_IsNull()
+    {
+        var document = new StringIdentifierDocument { Id = null };
+
+        var result = document.GetIdentifier<StringIdentifierDocument, String>();
+
+        Assert.That(result, Is.Null);
+    }
+
+    [Test]
+    public void GetIdentifierFieldDefinition_WithClassMapIdMember_RendersIdField()
+    {
+        var field = typeof(ClassMappedDocument).GetIdentifierFieldDefinition<ClassMappedDocument, Int32>();
+
+        Assert.That(RenderFieldName(field), Is.EqualTo("_id"));
+    }
+
+    [Test]
+    public void GetIdentifierFieldDefinition_WithIdConvention_RendersIdField()
+    {
+        var field = typeof(ConventionDocument).GetIdentifierFieldDefinition<ConventionDocument, Int32>();
+
+        Assert.That(RenderFieldName(field), Is.EqualTo("_id"));
+    }
+
+    private static String? RenderFieldName<TDocument>(StringFieldDefinition<TDocument, Int32>? field)
+    {
+        var registry = BsonSerializer.SerializerRegistry;
+        var arguments = new RenderArgs<TDocument>(registry.GetSerializer<TDocument>(), registry);
+
+        return field?.Render(arguments).FieldName;
+    }
+
+    public class ClassMappedDocument
+    {
+        public Int32 Key { get; set; }
+
+        public String Name { get; set; } = String.Empty;
+    }
+
+    public class ConventionDocument
+    {
+        public Int32 Id { get; set; }
+
+        public String Name { get; set; } = String.Empty;
     }
 
     [Database("Tableau")]
@@ -179,6 +257,11 @@ public class DocumentModelExtensionTests
         [BsonId] public Int32 Id { get; set; }
 
         public String Name { get; set; } = String.Empty;
+    }
+
+    public class StringIdentifierDocument
+    {
+        public String? Id { get; set; }
     }
 
     public class UndecoratedDocument

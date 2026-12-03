@@ -1,8 +1,11 @@
+using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
 using Moq;
 using NUnit.Framework;
 using YuckQi.Data.DocumentDb.MongoDb.Attributes;
+using YuckQi.Data.DocumentDb.MongoDb.Exceptions;
 using YuckQi.Data.DocumentDb.MongoDb.Handlers.Write;
 using YuckQi.Data.Exceptions;
 using YuckQi.Domain.Entities.Abstract.Interfaces;
@@ -71,17 +74,106 @@ public class PhysicalDeletionHandlerTests
         Assert.Throws<PhysicalDeletionException<SurLaTableDocument, Int32>>(() => handler.Delete(entity, scope.Object));
     }
 
-    private static Mock<IClientSessionHandle> CreateMockScope(Int64 deletedCount, Boolean async = false)
+    [Test]
+    public void Delete_WithMapper_FiltersByMappedDocumentIdentifier()
+    {
+        var collection = CreateMockCollection<SurLaTableMappedDocument>(deletedCount: 1);
+        var scope = CreateMockScope(collection);
+        var mapper = new Mock<IMapper>();
+        var filters = new List<FilterDefinition<SurLaTableMappedDocument>>();
+        var handler = new PhysicalDeletionHandler<SurLaTable, Int32, IClientSessionHandle, SurLaTableMappedDocument>(mapper.Object);
+        var entity = new SurLaTable { Identifier = 7 };
+
+        mapper.Setup(t => t.Map<SurLaTableMappedDocument>(entity)).Returns(new SurLaTableMappedDocument { Id = 7, Name = "ABC" });
+        collection.Setup(t => t.DeleteOne(scope.Object, Capture.In(filters), It.IsAny<DeleteOptions>(), It.IsAny<CancellationToken>())).Returns(CreateDeleteResult(1));
+
+        handler.Delete(entity, scope.Object);
+
+        Assert.That(RenderFilter(filters.Single()), Is.EqualTo(new BsonDocument("_id", 7)));
+    }
+
+    [Test]
+    public void Delete_WithMapperReturningNull_ThrowsDocumentMappingExceptionWithoutDeleting()
+    {
+        var collection = CreateMockCollection<SurLaTableMappedDocument>(deletedCount: 1);
+        var scope = CreateMockScope(collection);
+        var mapper = new Mock<IMapper>();
+        var handler = new PhysicalDeletionHandler<SurLaTable, Int32, IClientSessionHandle, SurLaTableMappedDocument>(mapper.Object);
+
+        Assert.Throws<DocumentMappingException<SurLaTable, SurLaTableMappedDocument>>(() => handler.Delete(new SurLaTable { Identifier = 7 }, scope.Object));
+
+        collection.Verify(t => t.DeleteOne(It.IsAny<IClientSessionHandle>(), It.IsAny<FilterDefinition<SurLaTableMappedDocument>>(), It.IsAny<DeleteOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Test]
+    public async Task Delete_Async_WithMapperReturningNull_ThrowsDocumentMappingExceptionWithoutDeleting()
+    {
+        var collection = CreateMockCollection<SurLaTableMappedDocument>(deletedCount: 1);
+        var scope = CreateMockScope(collection);
+        var mapper = new Mock<IMapper>();
+        var handler = new PhysicalDeletionHandler<SurLaTable, Int32, IClientSessionHandle, SurLaTableMappedDocument>(mapper.Object);
+
+        await Assert.ThrowsAsync<DocumentMappingException<SurLaTable, SurLaTableMappedDocument>>(async () => await handler.Delete(new SurLaTable { Identifier = 7 }, scope.Object, CancellationToken.None));
+
+        collection.Verify(t => t.DeleteOneAsync(It.IsAny<IClientSessionHandle>(), It.IsAny<FilterDefinition<SurLaTableMappedDocument>>(), It.IsAny<DeleteOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Test]
+    public void Delete_WithMapperDroppingIdentifier_ThrowsDocumentMappingExceptionWithoutDeleting()
+    {
+        var collection = CreateMockCollection<SurLaTableMappedDocument>(deletedCount: 1);
+        var scope = CreateMockScope(collection);
+        var mapper = new Mock<IMapper>();
+        var handler = new PhysicalDeletionHandler<SurLaTable, Int32, IClientSessionHandle, SurLaTableMappedDocument>(mapper.Object);
+
+        mapper.Setup(t => t.Map<SurLaTableMappedDocument>(It.IsAny<Object>())).Returns(new SurLaTableMappedDocument { Name = "ABC" });
+
+        Assert.Throws<DocumentMappingException<SurLaTable, SurLaTableMappedDocument>>(() => handler.Delete(new SurLaTable { Identifier = 7 }, scope.Object));
+
+        collection.Verify(t => t.DeleteOne(It.IsAny<IClientSessionHandle>(), It.IsAny<FilterDefinition<SurLaTableMappedDocument>>(), It.IsAny<DeleteOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Test]
+    public void Delete_WithoutMapperForOtherDocumentType_ThrowsInvalidOperationExceptionWithoutDeleting()
+    {
+        var collection = CreateMockCollection<SurLaTableMappedDocument>(deletedCount: 1);
+        var scope = CreateMockScope(collection);
+        var handler = new PhysicalDeletionHandler<SurLaTable, Int32, IClientSessionHandle, SurLaTableMappedDocument>();
+
+        Assert.Throws<InvalidOperationException>(() => handler.Delete(new SurLaTable { Identifier = 7 }, scope.Object));
+
+        collection.Verify(t => t.DeleteOne(It.IsAny<IClientSessionHandle>(), It.IsAny<FilterDefinition<SurLaTableMappedDocument>>(), It.IsAny<DeleteOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private static Mock<IMongoCollection<TDocument>> CreateMockCollection<TDocument>(Int64 deletedCount)
+    {
+        var deleteResult = CreateDeleteResult(deletedCount);
+        var collection = new Mock<IMongoCollection<TDocument>>();
+
+        collection.Setup(t => t.DeleteOne(It.IsAny<IClientSessionHandle>(), It.IsAny<FilterDefinition<TDocument>>(), It.IsAny<DeleteOptions>(), It.IsAny<CancellationToken>())).Returns(deleteResult);
+        collection.Setup(t => t.DeleteOneAsync(It.IsAny<IClientSessionHandle>(), It.IsAny<FilterDefinition<TDocument>>(), It.IsAny<DeleteOptions>(), It.IsAny<CancellationToken>())).ReturnsAsync(deleteResult);
+
+        return collection;
+    }
+
+    private static DeleteResult CreateDeleteResult(Int64 deletedCount)
     {
         var deleteResult = new Mock<DeleteResult>();
+
         deleteResult.Setup(t => t.DeletedCount).Returns(deletedCount);
 
-        var collection = new Mock<IMongoCollection<SurLaTableDocument>>();
-        collection.Setup(t => t.DeleteOne(It.IsAny<IClientSessionHandle>(), It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<DeleteOptions>(), It.IsAny<CancellationToken>())).Returns(deleteResult.Object);
-        collection.Setup(t => t.DeleteOneAsync(It.IsAny<IClientSessionHandle>(), It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<DeleteOptions>(), It.IsAny<CancellationToken>())).ReturnsAsync(deleteResult.Object);
+        return deleteResult.Object;
+    }
 
+    private static Mock<IClientSessionHandle> CreateMockScope(Int64 deletedCount, Boolean async = false)
+    {
+        return CreateMockScope(CreateMockCollection<SurLaTableDocument>(deletedCount));
+    }
+
+    private static Mock<IClientSessionHandle> CreateMockScope<TDocument>(Mock<IMongoCollection<TDocument>> collection)
+    {
         var database = new Mock<IMongoDatabase>();
-        database.Setup(t => t.GetCollection<SurLaTableDocument>(It.IsAny<String>(), It.IsAny<MongoCollectionSettings>())).Returns(collection.Object);
+        database.Setup(t => t.GetCollection<TDocument>(It.IsAny<String>(), It.IsAny<MongoCollectionSettings>())).Returns(collection.Object);
 
         var client = new Mock<IMongoClient>();
         client.Setup(t => t.GetDatabase(It.IsAny<String>(), It.IsAny<MongoDatabaseSettings>())).Returns(database.Object);
@@ -92,11 +184,32 @@ public class PhysicalDeletionHandlerTests
         return scope;
     }
 
+    private static BsonDocument RenderFilter<TDocument>(FilterDefinition<TDocument> filter)
+    {
+        var registry = BsonSerializer.SerializerRegistry;
+
+        return filter.Render(new RenderArgs<TDocument>(registry.GetSerializer<TDocument>(), registry));
+    }
+
+    public class SurLaTable : IDomainEntity<Int32>
+    {
+        public Int32 Identifier { get; set; }
+    }
+
     [Database("TestDb")]
     [Collection("TestCollection")]
     public class SurLaTableDocument : IDomainEntity<Int32>
     {
         [BsonId] public Int32 Identifier { get; set; }
+
+        public String Name { get; set; } = String.Empty;
+    }
+
+    [Database("TestDb")]
+    [Collection("TestCollection")]
+    public class SurLaTableMappedDocument
+    {
+        public Int32 Id { get; set; }
 
         public String Name { get; set; } = String.Empty;
     }

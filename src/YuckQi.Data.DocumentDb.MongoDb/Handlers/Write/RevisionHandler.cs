@@ -1,5 +1,7 @@
 using MongoDB.Driver;
+using YuckQi.Data.DocumentDb.MongoDb.Exceptions;
 using YuckQi.Data.DocumentDb.MongoDb.Extensions;
+using YuckQi.Data.Exceptions;
 using YuckQi.Data.Handlers.Write.Abstract;
 using YuckQi.Data.Handlers.Write.Options;
 using YuckQi.Domain.Aspects.Abstract.Interfaces;
@@ -12,6 +14,8 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope>(RevisionOptions
 
 public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(RevisionOptions? options = null, IMapper? mapper = null) : RevisionHandlerBase<TDomainEntity, TIdentifier, TScope?, TDocument>(options, mapper) where TDomainEntity : IDomainEntity<TIdentifier>, IRevisionMoment where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?
 {
+    private const String Operation = "revise";
+
     private static readonly Type DocumentType = typeof(TDocument);
 
     public override IEnumerable<TDomainEntity> Revise(IEnumerable<TDomainEntity> entities, TScope? scope)
@@ -19,20 +23,22 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
         ArgumentNullException.ThrowIfNull(scope);
 
         var list = entities.Select(PreProcess).ToList();
+        if (list.Count == 0)
+            return list;
+
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
-        var field = DocumentType.GetIdentifierFieldDefinition<TDocument, TIdentifier>();
-        var documents = MapToDataCollection(list) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entities to {typeof(TDocument).Name} documents.");
+        var documents = MapToDocuments(list);
+        var filters = list.Zip(documents, GetIdentifierFilter).ToList();
+        var result = collection.BulkWrite(scope, GetReplaceModels(filters, documents));
+        if (! result.IsAcknowledged || result.MatchedCount == list.Count)
+            return list;
 
-        foreach (var document in documents)
-        {
-            var identifier = document is not null ? document.GetIdentifier<TDocument, TIdentifier>() : default;
-            var filter = Builders<TDocument>.Filter.Eq(field, identifier);
+        foreach (var (entity, filter) in list.Zip(filters))
+            if (collection.CountDocuments(scope, filter, GetExistenceCountOptions()) == 0)
+                throw new RevisionException<TDomainEntity, TIdentifier>(entity.Identifier);
 
-            collection.ReplaceOne(scope, filter, document);
-        }
-
-        return list;
+        throw GetIncompleteRevisionException(result.MatchedCount, list.Count);
     }
 
     public override async Task<IEnumerable<TDomainEntity>> Revise(IEnumerable<TDomainEntity> entities, TScope? scope, CancellationToken cancellationToken)
@@ -40,20 +46,22 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
         ArgumentNullException.ThrowIfNull(scope);
 
         var list = entities.Select(PreProcess).ToList();
+        if (list.Count == 0)
+            return list;
+
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
-        var field = DocumentType.GetIdentifierFieldDefinition<TDocument, TIdentifier>();
-        var documents = MapToDataCollection(list) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entities to {typeof(TDocument).Name} documents.");
+        var documents = MapToDocuments(list);
+        var filters = list.Zip(documents, GetIdentifierFilter).ToList();
+        var result = await collection.BulkWriteAsync(scope, GetReplaceModels(filters, documents), cancellationToken: cancellationToken);
+        if (! result.IsAcknowledged || result.MatchedCount == list.Count)
+            return list;
 
-        foreach (var document in documents)
-        {
-            var identifier = document is not null ? document.GetIdentifier<TDocument, TIdentifier>() : default;
-            var filter = Builders<TDocument>.Filter.Eq(field, identifier);
+        foreach (var (entity, filter) in list.Zip(filters))
+            if (await collection.CountDocumentsAsync(scope, filter, GetExistenceCountOptions(), cancellationToken) == 0)
+                throw new RevisionException<TDomainEntity, TIdentifier>(entity.Identifier);
 
-            await collection.ReplaceOneAsync(scope, filter, document, cancellationToken: cancellationToken);
-        }
-
-        return list;
+        throw GetIncompleteRevisionException(result.MatchedCount, list.Count);
     }
 
     protected override Boolean DoRevise(TDomainEntity entity, TScope? scope)
@@ -62,14 +70,12 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
 
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
-        var field = DocumentType.GetIdentifierFieldDefinition<TDocument, TIdentifier>();
-        var document = MapToData(entity) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entity to {typeof(TDocument).Name} document.");
-        var identifier = document.GetIdentifier<TDocument, TIdentifier>();
-        var filter = Builders<TDocument>.Filter.Eq(field, identifier);
+        var document = MapToData(entity) ?? throw new DocumentMappingException<TDomainEntity, TDocument>(Operation);
+        var filter = GetIdentifierFilter(entity, document);
 
         var result = collection.ReplaceOne(scope, filter, document);
 
-        return result.ModifiedCount > 0 || result.MatchedCount > 0;
+        return result.MatchedCount > 0;
     }
 
     protected override async Task<Boolean> DoRevise(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
@@ -78,13 +84,47 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
 
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
-        var field = DocumentType.GetIdentifierFieldDefinition<TDocument, TIdentifier>();
-        var document = MapToData(entity) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entity to {typeof(TDocument).Name} document.");
-        var identifier = document.GetIdentifier<TDocument, TIdentifier>();
-        var filter = Builders<TDocument>.Filter.Eq(field, identifier);
+        var document = MapToData(entity) ?? throw new DocumentMappingException<TDomainEntity, TDocument>(Operation);
+        var filter = GetIdentifierFilter(entity, document);
 
         var result = await collection.ReplaceOneAsync(scope, filter, document, cancellationToken: cancellationToken);
 
-        return result.ModifiedCount > 0 || result.MatchedCount > 0;
+        return result.MatchedCount > 0;
+    }
+
+    private static CountOptions GetExistenceCountOptions()
+    {
+        return new CountOptions { Limit = 1 };
+    }
+
+    private static FilterDefinition<TDocument> GetIdentifierFilter(TDomainEntity entity, TDocument document)
+    {
+        var field = DocumentType.GetIdentifierFieldDefinition<TDocument, TIdentifier>();
+        var identifier = document.GetIdentifier<TDocument, TIdentifier>();
+        if (! EqualityComparer<TIdentifier>.Default.Equals(entity.Identifier, identifier))
+            throw new DocumentMappingException<TDomainEntity, TDocument>(Operation, entity.Identifier, identifier);
+
+        return Builders<TDocument>.Filter.Eq(field, identifier);
+    }
+
+    private static RevisionException<TDomainEntity, TIdentifier> GetIncompleteRevisionException(Int64 matchedCount, Int32 requestedCount)
+    {
+        var inner = new InvalidOperationException($"Revising {requestedCount} {typeof(TDocument).Name} documents matched only {matchedCount}, but every document exists now.");
+
+        return new RevisionException<TDomainEntity, TIdentifier>(default, inner);
+    }
+
+    private static IEnumerable<WriteModel<TDocument>> GetReplaceModels(IEnumerable<FilterDefinition<TDocument>> filters, IEnumerable<TDocument> documents)
+    {
+        return filters.Zip(documents, (filter, document) => new ReplaceOneModel<TDocument>(filter, document));
+    }
+
+    private IReadOnlyList<TDocument> MapToDocuments(IReadOnlyCollection<TDomainEntity> entities)
+    {
+        var documents = MapToDataCollection(entities)?.ToList();
+        if (documents is null || documents.Count != entities.Count || documents.Any(t => t is null))
+            throw new DocumentMappingException<TDomainEntity, TDocument>(Operation);
+
+        return documents;
     }
 }
