@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>An implementation of YuckQi.Data for PostgreSQL databases using Dapper and SimpleCRUD.</Description>
+    <Description>An implementation of YuckQi.Data for PostgreSQL databases using Dapper.</Description>
     <Product>YuckQi.Data</Product>
   </PropertyGroup>
 

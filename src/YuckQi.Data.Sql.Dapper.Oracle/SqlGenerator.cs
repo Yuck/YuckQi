@@ -1,3 +1,5 @@
+using System.Data;
+using System.Reflection;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Sorting;
 using YuckQi.Data.Sql.Dapper.Abstract.Interfaces;
@@ -11,11 +13,40 @@ namespace YuckQi.Data.Sql.Dapper.Oracle;
 
 public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Preserve) : ISqlGenerator
 {
+    private readonly RecordSchema<TRecord> _schema = RecordSchema<TRecord>.Default;
+
+    public IReadOnlyDictionary<Type, DbType> DbTypeMap => DbTypes.Default;
+
+    public GeneratedKeyRetrieval GeneratedKeyRetrieval => GeneratedKeyRetrieval.OutputParameter;
+
+    public ParameterNaming ParameterNaming => ParameterNaming.Ordinal;
+
     public String GenerateCountQuery(IReadOnlyCollection<FilterCriteria> parameters)
     {
         var select = "select count(*)";
         var from = BuildFromSql();
         var where = BuildWhereSql(parameters);
+        var sql = CombineSql(select, from, where);
+
+        return sql;
+    }
+
+    public String GenerateDeleteCommand()
+    {
+        var delete = $"delete {BuildFromSql()}";
+        var where = BuildKeyWhereSql();
+        var sql = CombineSql(delete, where);
+
+        return sql;
+    }
+
+    public String GenerateGetByKeyQuery()
+    {
+        var columns = BuildColumnsSql();
+
+        var select = $"select {columns}";
+        var from = BuildFromSql();
+        var where = BuildKeyWhereSql();
         var sql = CombineSql(select, from, where);
 
         return sql;
@@ -29,6 +60,25 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
         var from = BuildFromSql();
         var where = BuildWhereSql(parameters);
         var sql = CombineSql(select, from, where);
+
+        return sql;
+    }
+
+    public String GenerateInsertCommand()
+    {
+        var properties = _schema.InsertableProperties;
+        if (properties.Count == 0)
+            throw new InvalidOperationException($"{typeof(TRecord).Name} has no insertable properties.");
+
+        var key = _schema.GeneratedKeyProperty;
+
+        var columns = String.Join(", ", properties.Select(BuildColumnSql));
+        var parameters = String.Join(", ", properties.Select(t => BuildParameterSql(_schema.GetParameterName(t, ParameterNaming))));
+
+        var insert = $"insert into {BuildTableSql()} ({columns})";
+        var values = $"values ({parameters})";
+        var returning = key is null ? String.Empty : $"returning {BuildColumnSql(key)} into {BuildParameterSql(_schema.GetParameterName(key, ParameterNaming))}";
+        var sql = CombineSql(insert, values, returning);
 
         return sql;
     }
@@ -47,16 +97,37 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
         return sql;
     }
 
+    public String GenerateUpdateCommand()
+    {
+        var properties = _schema.UpdatableProperties;
+        if (properties.Count == 0)
+            throw new InvalidOperationException($"{typeof(TRecord).Name} has no updatable properties besides its key.");
+
+        var assignments = String.Join(", ", properties.Select(t => $"{BuildColumnSql(t)} = {BuildParameterSql(_schema.GetParameterName(t, ParameterNaming))}"));
+
+        var update = $"update {BuildTableSql()}";
+        var set = $"set {assignments}";
+        var where = BuildKeyWhereSql();
+        var sql = CombineSql(update, set, where);
+
+        return sql;
+    }
+
+    private String BuildColumnSql(PropertyInfo property)
+    {
+        return QuoteIdentifier(_schema.GetColumnName(property));
+    }
+
     private String BuildColumnSql(String fieldName)
     {
-        return QuoteIdentifier(RecordSchema<TRecord>.GetColumnName(fieldName));
+        return BuildColumnSql(_schema.GetProperty(fieldName));
     }
 
     private String BuildColumnsSql()
     {
-        var columns = String.Join(", ", RecordSchema<TRecord>.SelectableProperties.Select(t =>
+        var columns = String.Join(", ", _schema.SelectableProperties.Select(t =>
         {
-            var column = RecordSchema<TRecord>.GetColumnName(t);
+            var column = _schema.GetColumnName(t);
 
             return column == t.Name
                        ? QuoteIdentifier(t.Name)
@@ -102,10 +173,7 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
 
     private String BuildFromSql()
     {
-        var table = QuoteIdentifier(RecordSchema<TRecord>.TableName);
-        var schema = RecordSchema<TRecord>.SchemaName;
-
-        return schema is null ? $"from {table}" : $"from {QuoteIdentifier(schema)}.{table}";
+        return $"from {BuildTableSql()}";
     }
 
     private static String BuildInSql(String column, IReadOnlyList<Object?> values, Int32 index)
@@ -122,13 +190,24 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
         return $"({column} in ({set}) or {column} is null)";
     }
 
+    private String BuildKeyWhereSql()
+    {
+        var keys = _schema.KeyProperties;
+        if (keys.Count == 0)
+            throw new InvalidOperationException($"{typeof(TRecord).Name} has no key property. Mark the key with [Key], or name it Id.");
+
+        var filter = String.Join(" and ", keys.Select(t => $"({BuildColumnSql(t)} = {BuildParameterSql(_schema.GetParameterName(t, ParameterNaming))})"));
+
+        return $"where {filter}";
+    }
+
     private String BuildOrderSql(IEnumerable<SortCriteria> sort)
     {
         var sorting = String.Join(", ", sort.Select(t => $"{BuildColumnSql(t.Expression)}{(t.Order == SortOrder.Descending ? " desc" : String.Empty)}"));
         if (! String.IsNullOrWhiteSpace(sorting))
             return $"order by {sorting}";
 
-        var keys = String.Join(", ", RecordSchema<TRecord>.KeyProperties.Select(t => QuoteIdentifier(RecordSchema<TRecord>.GetColumnName(t))));
+        var keys = String.Join(", ", _schema.KeyProperties.Select(t => QuoteIdentifier(_schema.GetColumnName(t))));
         if (! String.IsNullOrWhiteSpace(keys))
             return $"order by {keys}";
 
@@ -138,6 +217,14 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
     private static String BuildParameterSql(String name)
     {
         return $":{name}";
+    }
+
+    private String BuildTableSql()
+    {
+        var table = QuoteIdentifier(_schema.TableName);
+        var schema = _schema.SchemaName;
+
+        return schema is null ? table : $"{QuoteIdentifier(schema)}.{table}";
     }
 
     private String BuildWhereSql(IEnumerable<FilterCriteria>? parameters)

@@ -1,6 +1,6 @@
-using Dapper;
 using NUnit.Framework;
 using YuckQi.Data.Sql.Dapper.Schema;
+using YuckQi.Data.Sql.Dapper.Schema.Attributes;
 using Annotations = System.ComponentModel.DataAnnotations.Schema;
 using DataAnnotations = System.ComponentModel.DataAnnotations;
 
@@ -11,79 +11,79 @@ public class RecordSchemaTests
     [Test]
     public void GetColumnName_WithPropertyName_ReturnsPropertyName()
     {
-        Assert.That(RecordSchema<ResolvableRecord>.GetColumnName("Name"), Is.EqualTo("Name"));
+        Assert.That(RecordSchema<ResolvableRecord>.Default.GetColumnName("Name"), Is.EqualTo("Name"));
     }
 
     [Test]
     public void GetColumnName_WithColumnMappedPropertyName_ReturnsColumnName()
     {
-        Assert.That(RecordSchema<ResolvableRecord>.GetColumnName("DisplayName"), Is.EqualTo("display_name"));
+        Assert.That(RecordSchema<ResolvableRecord>.Default.GetColumnName("DisplayName"), Is.EqualTo("display_name"));
     }
 
     [Test]
     public void GetColumnName_WithDataAnnotationsColumnMappedPropertyName_ReturnsColumnName()
     {
-        Assert.That(RecordSchema<AnnotatedRecord>.GetColumnName("DisplayName"), Is.EqualTo("display_name"));
+        Assert.That(RecordSchema<AnnotatedRecord>.Default.GetColumnName("DisplayName"), Is.EqualTo("display_name"));
     }
 
     [Test]
     public void GetColumnName_WithBlankColumnName_ReturnsPropertyName()
     {
-        Assert.That(RecordSchema<ResolvableRecord>.GetColumnName("Blank"), Is.EqualTo("Blank"));
+        Assert.That(RecordSchema<ResolvableRecord>.Default.GetColumnName("Blank"), Is.EqualTo("Blank"));
     }
 
     [Test]
     public void GetColumnName_WithDifferentlyCasedPropertyName_ReturnsPropertyName()
     {
-        Assert.That(RecordSchema<ResolvableRecord>.GetColumnName("name"), Is.EqualTo("Name"));
+        Assert.That(RecordSchema<ResolvableRecord>.Default.GetColumnName("name"), Is.EqualTo("Name"));
     }
 
     [Test]
     public void GetColumnName_WithIgnoreSelectPropertyName_ReturnsPropertyName()
     {
-        Assert.That(RecordSchema<ResolvableRecord>.GetColumnName("Notes"), Is.EqualTo("Notes"));
+        Assert.That(RecordSchema<ResolvableRecord>.Default.GetColumnName("Notes"), Is.EqualTo("Notes"));
     }
 
     [Test]
     public void GetColumnName_WithGetOnlyAutoPropertyName_ReturnsPropertyName()
     {
-        Assert.That(RecordSchema<ResolvableRecord>.GetColumnName("Code"), Is.EqualTo("Code"));
+        Assert.That(RecordSchema<ResolvableRecord>.Default.GetColumnName("Code"), Is.EqualTo("Code"));
     }
 
     [Test]
     public void GetColumnName_WithColumnName_ReturnsColumnName()
     {
-        Assert.That(RecordSchema<ResolvableRecord>.GetColumnName("display_name"), Is.EqualTo("display_name"));
+        Assert.That(RecordSchema<ResolvableRecord>.Default.GetColumnName("display_name"), Is.EqualTo("display_name"));
     }
 
     [Test]
     public void GetColumnName_WithDifferentlyCasedColumnName_ReturnsColumnName()
     {
-        Assert.That(RecordSchema<ResolvableRecord>.GetColumnName("DISPLAY_NAME"), Is.EqualTo("display_name"));
+        Assert.That(RecordSchema<ResolvableRecord>.Default.GetColumnName("DISPLAY_NAME"), Is.EqualTo("display_name"));
     }
 
     [Test]
     public void GetProperty_WithColumnName_ReturnsMappedProperty()
     {
-        Assert.That(RecordSchema<ResolvableRecord>.GetProperty("display_name").Name, Is.EqualTo(nameof(ResolvableRecord.DisplayName)));
+        Assert.That(RecordSchema<ResolvableRecord>.Default.GetProperty("display_name").Name, Is.EqualTo(nameof(ResolvableRecord.DisplayName)));
     }
 
     [Test]
     public void GetColumnName_WithNameOfPropertyAndOfAnotherPropertysColumn_PrefersProperty()
     {
-        Assert.That(RecordSchema<OverlappingNamesRecord>.GetColumnName("Name"), Is.EqualTo("full_name"));
+        Assert.That(RecordSchema<OverlappingNamesRecord>.Default.GetColumnName("Name"), Is.EqualTo("full_name"));
     }
 
     [Test]
     public void GetColumnName_WithPrimaryConstructorProperty_ReturnsPropertyName()
     {
-        Assert.That(RecordSchema<PrimaryConstructorRecord>.GetColumnName("Id"), Is.EqualTo("Id"));
+        Assert.That(RecordSchema<PrimaryConstructorRecord>.Default.GetColumnName("Id"), Is.EqualTo("Id"));
     }
 
     [Test]
     public void SelectableProperties_IncludesConstructorBoundGetOnlyProperties()
     {
-        var names = RecordSchema<PrimaryConstructorRecord>.SelectableProperties.Select(t => t.Name);
+        var names = RecordSchema<PrimaryConstructorRecord>.Default.SelectableProperties.Select(t => t.Name);
 
         Assert.That(names, Is.EqualTo(new[] { "Id", "Name" }));
     }
@@ -91,7 +91,7 @@ public class RecordSchemaTests
     [Test]
     public void SelectableProperties_IncludesFieldBackedConstructorBoundProperties()
     {
-        var names = RecordSchema<FieldBackedRecord>.SelectableProperties.Select(t => t.Name);
+        var names = RecordSchema<FieldBackedRecord>.Default.SelectableProperties.Select(t => t.Name);
 
         Assert.That(names, Is.EqualTo(new[] { "Id" }));
     }
@@ -99,79 +99,79 @@ public class RecordSchemaTests
     [Test]
     public void TableName_WithDapperAndDataAnnotationsTableAttributes_PrefersDapperAttribute()
     {
-        Assert.That(RecordSchema<DoublyAnnotatedRecord>.TableName, Is.EqualTo("dapper_table"));
+        Assert.That(RecordSchema<DoublyAnnotatedRecord>.Default.TableName, Is.EqualTo("dapper_table"));
     }
 
     [Test]
     public void SchemaName_WithDapperAndDataAnnotationsTableAttributes_PrefersDapperAttribute()
     {
-        Assert.That(RecordSchema<DoublyAnnotatedRecord>.SchemaName, Is.Null);
+        Assert.That(RecordSchema<DoublyAnnotatedRecord>.Default.SchemaName, Is.Null);
     }
 
     [Test]
     public void GetColumnName_WithDapperAndDataAnnotationsColumnAttributes_PrefersDapperAttribute()
     {
-        Assert.That(RecordSchema<DoublyAnnotatedRecord>.GetColumnName("Name"), Is.EqualTo("dapper_column"));
+        Assert.That(RecordSchema<DoublyAnnotatedRecord>.Default.GetColumnName("Name"), Is.EqualTo("dapper_column"));
     }
 
     [Test]
     public void GetColumnName_WithUnknownName_ThrowsArgumentException()
     {
-        Assert.Throws<ArgumentException>(() => { _ = RecordSchema<ResolvableRecord>.GetColumnName("Name]; drop table [Resolvable]; --"); });
+        Assert.Throws<ArgumentException>(() => { _ = RecordSchema<ResolvableRecord>.Default.GetColumnName("Name]; drop table [Resolvable]; --"); });
     }
 
     [Test]
     public void GetColumnName_WithEmptyName_ThrowsArgumentException()
     {
-        Assert.Throws<ArgumentException>(() => { _ = RecordSchema<ResolvableRecord>.GetColumnName(String.Empty); });
+        Assert.Throws<ArgumentException>(() => { _ = RecordSchema<ResolvableRecord>.Default.GetColumnName(String.Empty); });
     }
 
     [Test]
     public void GetColumnName_WithStaticPropertyName_ThrowsArgumentException()
     {
-        Assert.Throws<ArgumentException>(() => { _ = RecordSchema<ResolvableRecord>.GetColumnName(nameof(ResolvableRecord.Shared)); });
+        Assert.Throws<ArgumentException>(() => { _ = RecordSchema<ResolvableRecord>.Default.GetColumnName(nameof(ResolvableRecord.Shared)); });
     }
 
     [Test]
     public void GetColumnName_WithIndexerName_ThrowsArgumentException()
     {
-        Assert.Throws<ArgumentException>(() => { _ = RecordSchema<ResolvableRecord>.GetColumnName("Item"); });
+        Assert.Throws<ArgumentException>(() => { _ = RecordSchema<ResolvableRecord>.Default.GetColumnName("Item"); });
     }
 
     [Test]
     public void GetColumnName_WithComputedPropertyName_ThrowsArgumentException()
     {
-        Assert.Throws<ArgumentException>(() => { _ = RecordSchema<ResolvableRecord>.GetColumnName(nameof(ResolvableRecord.Display)); });
+        Assert.Throws<ArgumentException>(() => { _ = RecordSchema<ResolvableRecord>.Default.GetColumnName(nameof(ResolvableRecord.Display)); });
     }
 
     [Test]
     public void GetColumnName_WithNotMappedPropertyName_ThrowsArgumentException()
     {
-        Assert.Throws<ArgumentException>(() => { _ = RecordSchema<ResolvableRecord>.GetColumnName(nameof(ResolvableRecord.Ignored)); });
+        Assert.Throws<ArgumentException>(() => { _ = RecordSchema<ResolvableRecord>.Default.GetColumnName(nameof(ResolvableRecord.Ignored)); });
     }
 
     [Test]
     public void GetColumnName_WithDataAnnotationsNotMappedPropertyName_ThrowsArgumentException()
     {
-        Assert.Throws<ArgumentException>(() => { _ = RecordSchema<ResolvableRecord>.GetColumnName(nameof(ResolvableRecord.AlsoIgnored)); });
+        Assert.Throws<ArgumentException>(() => { _ = RecordSchema<ResolvableRecord>.Default.GetColumnName(nameof(ResolvableRecord.AlsoIgnored)); });
     }
 
     [Test]
     public void GetColumnName_WithExactCaseOfCaseVariantProperties_ReturnsExactProperty()
     {
-        Assert.That(RecordSchema<CaseVariantRecord>.GetColumnName("URL"), Is.EqualTo("URL"));
+        Assert.That(RecordSchema<CaseVariantRecord>.Default.GetColumnName("URL"), Is.EqualTo("URL"));
     }
 
     [Test]
     public void GetColumnName_WithAmbiguousCaseOfCaseVariantProperties_ThrowsArgumentException()
     {
-        Assert.Throws<ArgumentException>(() => { _ = RecordSchema<CaseVariantRecord>.GetColumnName("url"); });
+        Assert.Throws<ArgumentException>(() => { _ = RecordSchema<CaseVariantRecord>.Default.GetColumnName("url"); });
     }
 
     [Test]
     public void SelectableProperties_ExcludesUnmappedAndIgnoreSelectProperties()
     {
-        var names = RecordSchema<ResolvableRecord>.SelectableProperties.Select(t => t.Name);
+        var names = RecordSchema<ResolvableRecord>.Default.SelectableProperties.Select(t => t.Name);
 
         Assert.That(names, Is.EqualTo(new[] { "Id", "Name", "DisplayName", "Blank", "Code" }));
     }
@@ -179,7 +179,7 @@ public class RecordSchemaTests
     [Test]
     public void SelectableProperties_IncludesCollectionProperties()
     {
-        var names = RecordSchema<CollectionRecord>.SelectableProperties.Select(t => t.Name);
+        var names = RecordSchema<CollectionRecord>.Default.SelectableProperties.Select(t => t.Name);
 
         Assert.That(names, Is.EqualTo(new[] { "Id", "AccessRoleIds" }));
     }
@@ -187,61 +187,61 @@ public class RecordSchemaTests
     [Test]
     public void TableName_WithDapperTableAttribute_ReturnsAttributeName()
     {
-        Assert.That(RecordSchema<ResolvableRecord>.TableName, Is.EqualTo("Resolvable"));
+        Assert.That(RecordSchema<ResolvableRecord>.Default.TableName, Is.EqualTo("Resolvable"));
     }
 
     [Test]
     public void TableName_WithDataAnnotationsTableAttribute_ReturnsAttributeName()
     {
-        Assert.That(RecordSchema<AnnotatedRecord>.TableName, Is.EqualTo("customers"));
+        Assert.That(RecordSchema<AnnotatedRecord>.Default.TableName, Is.EqualTo("customers"));
     }
 
     [Test]
     public void TableName_WithoutTableAttribute_ReturnsTypeName()
     {
-        Assert.That(RecordSchema<CaseVariantRecord>.TableName, Is.EqualTo(nameof(CaseVariantRecord)));
+        Assert.That(RecordSchema<CaseVariantRecord>.Default.TableName, Is.EqualTo(nameof(CaseVariantRecord)));
     }
 
     [Test]
     public void KeyProperties_WithoutKeyAttribute_ReturnsIdProperty()
     {
-        Assert.That(RecordSchema<ResolvableRecord>.KeyProperties.Select(t => t.Name), Is.EqualTo(new[] { "Id" }));
+        Assert.That(RecordSchema<ResolvableRecord>.Default.KeyProperties.Select(t => t.Name), Is.EqualTo(new[] { "Id" }));
     }
 
     [Test]
     public void KeyProperties_WithDapperKeyAttributes_ReturnsKeyedPropertiesInsteadOfId()
     {
-        Assert.That(RecordSchema<KeyedRecord>.KeyProperties.Select(t => t.Name), Is.EqualTo(new[] { "TenantId", "Code" }));
+        Assert.That(RecordSchema<KeyedRecord>.Default.KeyProperties.Select(t => t.Name), Is.EqualTo(new[] { "TenantId", "Code" }));
     }
 
     [Test]
     public void KeyProperties_WithDataAnnotationsKeyAttribute_ReturnsKeyedProperty()
     {
-        Assert.That(RecordSchema<AnnotatedKeyRecord>.KeyProperties.Select(t => t.Name), Is.EqualTo(new[] { "Number" }));
+        Assert.That(RecordSchema<AnnotatedKeyRecord>.Default.KeyProperties.Select(t => t.Name), Is.EqualTo(new[] { "Number" }));
     }
 
     [Test]
     public void KeyProperties_WithoutKeyAttributeOrId_IsEmpty()
     {
-        Assert.That(RecordSchema<OverlappingNamesRecord>.KeyProperties, Is.Empty);
+        Assert.That(RecordSchema<OverlappingNamesRecord>.Default.KeyProperties, Is.Empty);
     }
 
     [Test]
     public void SchemaName_WithDapperTableAttributeSchema_ReturnsSchema()
     {
-        Assert.That(RecordSchema<DapperSchemaRecord>.SchemaName, Is.EqualTo("audit"));
+        Assert.That(RecordSchema<DapperSchemaRecord>.Default.SchemaName, Is.EqualTo("audit"));
     }
 
     [Test]
     public void SchemaName_WithDataAnnotationsTableAttributeSchema_ReturnsSchema()
     {
-        Assert.That(RecordSchema<AnnotatedRecord>.SchemaName, Is.EqualTo("sales"));
+        Assert.That(RecordSchema<AnnotatedRecord>.Default.SchemaName, Is.EqualTo("sales"));
     }
 
     [Test]
     public void SchemaName_WithoutSchema_IsNull()
     {
-        Assert.That(RecordSchema<ResolvableRecord>.SchemaName, Is.Null);
+        Assert.That(RecordSchema<ResolvableRecord>.Default.SchemaName, Is.Null);
     }
 
     [Table("Resolvable")]

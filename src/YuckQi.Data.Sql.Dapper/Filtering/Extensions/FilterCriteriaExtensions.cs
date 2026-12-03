@@ -29,6 +29,8 @@ public static class FilterCriteriaExtensions
         if (parameters is null)
             return result;
 
+        var map = dbTypeMap as DbTypeMap ?? new DbTypeMap(dbTypeMap ?? new Dictionary<Type, DbType>());
+
         var index = 0;
 
         foreach (var parameter in parameters)
@@ -42,46 +44,18 @@ public static class FilterCriteriaExtensions
                     if (values[i] is null)
                         continue;
 
-                    AddParameter(result, FilterParameterNames.ForElement(index, i), values[i], dbTypeMap);
+                    map.Add(result, FilterParameterNames.ForElement(index, i), values[i]);
                 }
             }
             else
             {
-                AddParameter(result, FilterParameterNames.ForCriterion(index), GetBoundValue(parameter), dbTypeMap);
+                map.Add(result, FilterParameterNames.ForCriterion(index), GetBoundValue(parameter));
             }
 
             index++;
         }
 
         return result;
-    }
-
-    private static void AddParameter(DynamicParameters parameters, String name, Object? value, IReadOnlyDictionary<Type, DbType>? dbTypeMap)
-    {
-        if (value is null || dbTypeMap is null || ! dbTypeMap.TryGetValue(value.GetType(), out var dbType))
-        {
-            parameters.Add(name, value);
-
-            return;
-        }
-
-        parameters.Add(name, ConvertToDbType(value, dbType), dbType);
-    }
-
-    private static Object ConvertToDbType(Object value, DbType dbType)
-    {
-        return (value, dbType) switch
-        {
-            (Boolean boolean, DbType.Byte) => (Byte) (boolean ? 1 : 0),
-            (Boolean boolean, DbType.Int16) => (Int16) (boolean ? 1 : 0),
-            (Boolean boolean, DbType.Int32) => boolean ? 1 : 0,
-            (Boolean boolean, DbType.Int64) => boolean ? 1L : 0L,
-            (Boolean boolean, DbType.Decimal) => boolean ? 1M : 0M,
-            (DateOnly date, DbType.Date or DbType.DateTime or DbType.DateTime2) => date.ToDateTime(TimeOnly.MinValue),
-            (Guid guid, DbType.Binary) => guid.ToByteArray(),
-            (TimeOnly time, DbType.Time) => time.ToTimeSpan(),
-            _ => value
-        };
     }
 
     private static Object? GetBoundValue(FilterCriteria parameter)

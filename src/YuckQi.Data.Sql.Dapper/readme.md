@@ -1,36 +1,103 @@
 # YuckQi.Data.Sql.Dapper
 
-An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) for SQL databases using Dapper and SimpleCRUD. Serves as the base layer for database-specific Dapper implementations.
+An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) for SQL databases using Dapper. Serves as the base layer for database-specific Dapper implementations.
 
 ## Key Types
 
-Provides handler implementations that operate over an `IDbTransaction` scope:
+Provides handlers that operate over an `IDbTransaction` scope and send the SQL an `ISqlGenerator` builds:
 
-- **`CreationHandler`** &ndash; inserts records via `SimpleCRUD.Insert`
-- **`RevisionHandler`** &ndash; updates records via `SimpleCRUD.Update`
-- **`PhysicalDeletionHandler`** &ndash; deletes records via `SimpleCRUD.Delete`
-- **`RetrievalHandlerBase`** &ndash; abstract base for retrieval with `ISqlGenerator`-driven queries
-- **`SearchHandlerBase`** &ndash; abstract base for paginated search with `ISqlGenerator`-driven queries
-- **`ISqlGenerator`** &ndash; interface for generating provider-specific SQL (implemented by database-specific packages). The handlers bind filter values with `ToDynamicParameters`, so an implementation must reference them by the names `FilterParameterNames` returns (`@p0`, `@p1_0`), not by field name; any other name fails when the query runs
-- **`RecordSchema<TRecord>`** &ndash; resolves a record's table name, schema, selectable properties, key properties and column names for the `SqlGenerator`s, and rejects filter and sort names that are not mapped properties of the record
+- **`CreationHandler`** &ndash; inserts a record with `ISqlGenerator.GenerateInsertCommand`, and reads back a database-generated key; see [Generated Keys](#generated-keys)
+- **`RevisionHandler`** &ndash; updates a record by key with `ISqlGenerator.GenerateUpdateCommand`
+- **`PhysicalDeletionHandler`** &ndash; deletes a record by key with `ISqlGenerator.GenerateDeleteCommand`
+- **`RetrievalHandler`** &ndash; gets by identifier with `ISqlGenerator.GenerateGetByKeyQuery`, and filtered `Get` / `GetList` with `GenerateGetQuery`
+- **`SearchHandler`** &ndash; paginated search and count with `ISqlGenerator.GenerateSearchQuery` and `GenerateCountQuery`
+- **`ISqlGenerator`** &ndash; interface for generating provider-specific SQL (implemented by database-specific packages). The handlers bind filter values with `ToDynamicParameters`, so an implementation must reference them by the names `FilterParameterNames` returns (`@p0`, `@p1_0`), not by field name; any other name fails when the query runs. Record values and keys are bound by the names `RecordSchema<TRecord>.GetParameterName` returns for the generator's `ParameterNaming` (the property name, such as `@DueOn`, or the property's position, such as `:c2` on Oracle)
+- **`RecordSchema<TRecord>`** &ndash; resolves a record's table name, schema, selectable, insertable, updatable, key and generated-key properties, and its column and parameter names, for the `SqlGenerator`s, and rejects filter and sort names that are not mapped properties of the record. `RecordSchema<TRecord>.Default` is the one instance for each record type, built on first use and shared by the generators and handlers
+- **`RecordParameters<TRecord>`** &ndash; built from a `RecordSchema<TRecord>`, a `DbTypeMap` and a `ParameterNaming`, builds Dapper `DynamicParameters` for a record's insert, update and key values, a get-by-identifier key, and a generated key's output parameter; see [Record Values and Keys](#record-values-and-keys)
 - **`FilterCriteriaExtensions`** &ndash; builds Dapper `DynamicParameters` from `FilterCriteria`; `Contains` values are wrapped as `%value%` with `%`, `_`, and `\` escaped so they are literal. SQL Server's `SqlGenerator` also treats `[` as literal (a `LIKE` character-class wildcard on that dialect only)
-- **`FilterParameterNames`** &ndash; the parameter names shared by `ToDynamicParameters` and the `SqlGenerator`s; use it in a custom `ISqlGenerator` so its SQL matches the bound parameters
-- **`DbTypeMap`** &ndash; the `DbType` each filter value's CLR type is bound as. Each database-specific package exposes its defaults as `DbTypes.Default`; `With(type, dbType)` returns a copy with one entry changed, to pass to a handler's `dbTypeMap` constructor parameter
+- **`FilterParameterNames`** / **`RecordSchema<TRecord>.GetParameterName`** &ndash; the parameter names shared by the parameter builders and the `SqlGenerator`s; use them in a custom `ISqlGenerator` so its SQL matches the bound parameters
+- **`DbTypeMap`** &ndash; the `DbType` each value's CLR type is bound as. Each database-specific package exposes its defaults as `DbTypes.Default`, which its `SqlGenerator` returns as `ISqlGenerator.DbTypeMap` and the handlers use by default; `With(type, dbType)` returns a copy with one entry changed, to pass to a handler's optional `dbTypeMap` constructor parameter
 - **`IdentifierCasing`** &ndash; `Preserve` (default) or `Fold`, taken by the Oracle and PostgreSQL `SqlGenerator`s; see [Identifier Casing](#identifier-casing)
+- **`GeneratedKeyRetrieval`** &ndash; how an `ISqlGenerator`'s insert returns a generated key: `Scalar` (a result row, read with `ExecuteScalar`) or `OutputParameter` (named by `RecordSchema<TRecord>.GetParameterName`, as on Oracle)
+- **`ParameterNaming`** &ndash; how an `ISqlGenerator` names record parameters: `PropertyName` (`@DueOn`; MySQL, PostgreSQL and SQL Server) or `Ordinal` (`:c0`, `:c1`, by position among the record's mapped properties; Oracle, which rejects a bind variable named after a reserved word such as `Date` or `Level` with `ORA-01745`). The handlers pass it to `RecordParameters<TRecord>`, so the bound names match the SQL
+- **Mapping attributes** &ndash; `[Table]`, `[Column]`, `[Key]`, `[Required]` (on a key, or on the record class), `[NotMapped]`, `[IgnoreSelect]`, `[IgnoreInsert]`, `[IgnoreUpdate]`, `[ReadOnly]` and `[Editable]` in `YuckQi.Data.Sql.Dapper.Schema.Attributes`
 
-Database-specific packages (MySql, Oracle, PostgreSql, SqlServer) provide concrete `ISqlGenerator` implementations and ready-to-use retrieval/search handlers.
+Database-specific packages (MySql, Oracle, PostgreSql, SqlServer) provide a concrete `SqlGenerator<TRecord>` and their default `DbTypes.Default`. Every handler takes the generator from the package you use as its first constructor argument, and binds values with the generator's `DbTypeMap` unless you pass a map as the second:
 
-## Record Mapping for Reads
+```csharp
+var retrieval = new RetrievalHandler<Order, OrderKey, IDbTransaction, OrderRecord>(new SqlGenerator<OrderRecord>(), mapper);
+var search = new SearchHandler<Order, OrderKey, IDbTransaction, OrderRecord>(new SqlGenerator<OrderRecord>(), mapper);
+var creation = new CreationHandler<Order, OrderKey, IDbTransaction, OrderRecord>(new SqlGenerator<OrderRecord>(), options, mapper);
+var ansiSearch = new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>(), DbTypes.Default.With(typeof(String), DbType.AnsiString));
+```
 
-The database-specific `SqlGenerator`s build filtered `Get`, `GetList`, `Search` and `Count` queries from `RecordSchema<TRecord>`, which reads the same attributes SimpleCRUD uses for writes. Attributes are matched by type name, so both the Dapper.SimpleCRUD attributes and their `System.ComponentModel.DataAnnotations` equivalents work. When a member carries both, the Dapper.SimpleCRUD attribute wins:
+## Record Mapping
 
-- **Table and schema** &ndash; `[Table("name", Schema = "schema")]`, defaulting to the record type's name with no schema. Tables without a schema are left unqualified, so the database's default schema applies, the same as for SimpleCRUD writes. Custom SimpleCRUD `ITableNameResolver` / `IColumnNameResolver` registrations are not used for reads.
+The database-specific `SqlGenerator`s build every statement, reads and writes alike, from `RecordSchema<TRecord>`. A record that follows the conventions below needs no attributes; add them only where a table, column or key departs from them. Attributes are matched by type name, so the `YuckQi.Data.Sql.Dapper.Schema.Attributes` attributes, their `System.ComponentModel.DataAnnotations` / `System.ComponentModel` equivalents and Dapper.SimpleCRUD's all work. When a member carries more than one attribute with the same name, the YuckQi attribute wins:
+
+- **Table and schema** &ndash; `[Table("name", Schema = "schema")]`, defaulting to the record type's name with no schema. Tables without a schema are left unqualified, so the database's default schema applies.
 - **Columns** &ndash; `[Column("name")]`, defaulting to the property name. Selected columns are aliased back to the property name.
-- **Mapped properties** &ndash; public instance properties with a setter (including `init`), an auto-property backing field, or a name matching a constructor parameter (ignoring case, as Dapper's constructor mapping does), so `class R(Int32 id) { public Int32 Id => id; }` is mapped. `[NotMapped]` properties, other computed properties such as `String Display => ...`, static properties and indexers are not mapped. `[IgnoreSelect]` properties are mapped but not selected. Properties of any type are mapped, including collections such as `IReadOnlyList<Guid>`, since Dapper type handlers and providers such as Npgsql can read them; mark navigation properties `[NotMapped]` or `[IgnoreSelect]`.
+- **Mapped properties** &ndash; public instance properties with a setter (including `init`), an auto-property backing field, or a name matching a constructor parameter (ignoring case, as Dapper's constructor mapping does), so `class R(Int32 id) { public Int32 Id => id; }` is mapped. `[NotMapped]` properties, other computed properties such as `String Display => ...`, static properties and indexers are not mapped. Properties of any type are mapped, including `DateOnly`, `TimeOnly` and collections such as `IReadOnlyList<Guid>`, with no `[Editable(true)]` needed; mark navigation properties `[NotMapped]`.
+- **Key** &ndash; the mapped properties marked `[Key]`, or the property named `Id` (ignoring case) when none is marked. Several `[Key]` properties make a composite key. A domain entity used as its own record (no separate `TRecord`) with neither uses its `Identifier` property as the key, in an `Identifier` column; when it has a mapped `[Key]` or `Id` property, `Identifier` is not mapped at all, so the table needs only one key column. An `Id` that is `[NotMapped]` or computed, such as `Guid Id => Identifier`, doesn't count, so `Identifier` stays the key. Get-by-identifier, revise and delete filter on every key column, and throw `InvalidOperationException` for a record with no key.
+- **Generated key** &ndash; a single key the database assigns: an `Int16`, `Int32` or `Int64` key (or a value object wrapping one) unless it or the record class is marked `[Required]`, or any key marked `[IgnoreInsert]`, `[ReadOnly(true)]` or `[Editable(false)]`. See [Generated Keys](#generated-keys).
+- **Selected columns** &ndash; every mapped property except `[IgnoreSelect]` ones.
+- **Inserted columns** &ndash; every mapped property, key included, except a generated key and `[IgnoreInsert]`, `[ReadOnly(true)]` and `[Editable(false)]` ones.
+- **Updated columns** &ndash; every mapped property except the key, `[IgnoreUpdate]`, `[ReadOnly(true)]` and `[Editable(false)]` ones.
 
-### Filter and Sort Names
+## Writes and Get-by-Identifier
 
-Only `FilterCriteria.FieldName` and `SortCriteria.Expression` values that name a mapped property of the record, or its column, are accepted. Matches are tried in order: property name, column name, property name ignoring case, column name ignoring case; the first rule that matches exactly one property is used. Any other name throws an `ArgumentException` before SQL is built, so filter and sort names taken from user input cannot inject SQL. Filters and sorts on a `[Column]`-mapped property use the mapped column name. Table, schema and column identifiers are quoted with the dialect's quote character doubled.
+`CreationHandler`, `RevisionHandler`, `PhysicalDeletionHandler` and get-by-identifier map the entity to `TRecord` (or use it as is when `TRecord` is the entity type) and send the generator's statement with Dapper, passing the scope's transaction and the call's `CancellationToken`:
+
+| Operation | Statement | Parameters |
+| --- | --- | --- |
+| Create | `insert into table (columns) values (@Property, ...)`, returning a generated key | the record's inserted columns |
+| Revise | `update table set column = @Property, ... where (key = @Key)` | the record's updated columns, then its key |
+| Delete | `delete from table where (key = @Key)` | the record's key |
+| Get by identifier | `select columns from table where (key = @Key)` | the identifier, mapped to the key as below |
+
+Parameters are named after their property, except on Oracle, which numbers them (`:c0`, `:c1`); see `ParameterNaming`.
+
+`Create` sets the entity's `Identifier` and returns the entity. A single key that isn't generated, holds a `Guid` (directly or in a value object) and is empty, `Guid.Empty` or `null`, is first given a new `Guid.CreateVersion7()` value, as SimpleCRUD did: the record's key property is set and inserted, and `Create` returns it as the identifier. A key with no setter is inserted as it is. `Create`, `Revise` and `Delete` throw `CreationException`, `RevisionException` and `PhysicalDeletionException` when no row is affected, and a `RecordMappingException<TDomainEntity, TRecord>` (an `InvalidOperationException`) naming both types when the mapper returns `null` for the entity, before anything is sent. Every handler throws `CompletedTransactionException` when the transaction no longer has a connection because it was already committed or rolled back.
+
+### Generated Keys
+
+When the record has a generated key, the insert leaves the key column out and the generator returns the value the database assigned:
+
+| Provider | Statement |
+| --- | --- |
+| PostgreSQL | `insert ... values (...) returning "Id";` |
+| SQL Server | `declare @inserted table ([Id] sql_variant); insert ... output inserted.[Id] into @inserted values (...); select [Id] from @inserted;` |
+| MySQL | `do last_insert_id(0); insert ... values (...); select nullif(last_insert_id(), 0);` |
+| Oracle | `insert ... values (...) returning "Id" into :c0`, with `:c0` bound as an output parameter |
+
+`Create` converts the returned value to `TIdentifier` and assigns it: a numeric value is converted to the identifier's numeric type, `Byte[]` (16 bytes) or text to `Guid`, and a provider wrapper such as Oracle's `OracleDecimal` is first unwrapped to its `Value`. A value-object identifier is built from the converted value through a public constructor that takes its single property (or the property named `Value`), so `readonly record struct OrderKey(Int32 Value)` works. A value that can't be converted throws an `InvalidOperationException` naming both types, and a `null` result throws `CreationException` unless `CreationOptions` allows a default identifier. An identifier assigned before the insert, directly or by `CreationOptions.IdentifierFactory`, is replaced by the generated one.
+
+Mark an integer key `[Required]` to insert the value the entity already carries, or mark the record class `[Required]` when the key is an entity's inherited `Identifier`, which can't carry the attribute; its `Identifier` is then returned unchanged, as for any other key that isn't generated. MySQL's `last_insert_id()` only reports `AUTO_INCREMENT` columns, so other generated keys can't be read back there. It also keeps the last value generated on the connection when an insert generates none, so the generator resets it to `0` first and reads `0` as `null`. An insert that generates no `AUTO_INCREMENT` value, such as one whose key comes from a trigger or a `uuid()` default, never returns another row's key. SQL Server captures the key in a table variable because it rejects a plain `OUTPUT` on a table with enabled triggers; the variable is named `@inserted`, with a leading underscore added for each insertable property that already uses that name.
+
+### Identifier Mapping
+
+Get-by-identifier binds the `TIdentifier` value to the record's key property:
+
+1. When the handler was given an identifier converter (`Func<TIdentifier, Object?>`, the last constructor parameter of `RetrievalHandler`), the identifier is replaced by what it returns.
+2. A value Dapper can bind as is passes through: one that is already of the key property's type, a primitive, enum, `String`, `Decimal`, `Guid`, `DateTime`, `DateTimeOffset`, `TimeSpan`, `DateOnly`, `TimeOnly`, `Byte[]`, or a type with a registered Dapper `SqlMapper.TypeHandler`.
+3. Any other value is unwrapped: a type with a single public property, or with a public property named `Value`, is replaced by that property's value, repeatedly, so `readonly record struct OrderKey(Guid Value)` binds as its `Guid`. A value that can't be unwrapped throws an `InvalidOperationException` that names the type and suggests a converter or type handler.
+4. For a composite key, each key property is read from the property of the same name (ignoring case) on the identifier, or on what the converter returns, such as `t => new { t.TenantId, t.Id }`, and unwrapped the same way.
+
+Create, revise and delete read the key from the mapped record and unwrap it the same way, so an entity used as its own record can keep a value-object `Identifier`. With a separate record type, map the identifier to the record's key in your mapper (`Id = order.Identifier.Value`) and the stock handlers work without subclasses:
+
+```csharp
+var creation = new CreationHandler<Order, OrderKey, IDbTransaction, OrderRecord>(new SqlGenerator<OrderRecord>(), options, mapper);
+var retrieval = new RetrievalHandler<Order, OrderKey, IDbTransaction, OrderRecord>(new SqlGenerator<OrderRecord>(), mapper);
+var order = retrieval.Get(new OrderKey(id), transaction);
+```
+
+### Record Values and Keys
+
+Record values are bound by property name, or by position on Oracle. Key values, whether inserted or in a `WHERE` clause, are bound like filter values: with the `DbType` their CLR type has in the handler's `DbTypeMap`, converted as in [Filter Parameter Types](#filter-parameter-types). Column values written by insert and update use the `DbTypeMap` only when its entry needs a different CLR value (`DateOnly`, `TimeOnly`, `Guid` as `Binary`, `Boolean` as a number), so `DateOnly` and `TimeOnly` columns need no type handler; every other value is left to Dapper and the database provider. The map applies even when a Dapper `SqlMapper.TypeHandler` is registered for the type, because Dapper doesn't call type handlers for `DateOnly`, `TimeOnly`, `Guid` or `Boolean` parameters. Collections such as `IReadOnlyList<Guid>` are passed to Dapper unchanged: Npgsql receives them as one array parameter (`uuid[]`), while Dapper expands them into a list of parameters on other providers, which have no array columns.
+
+## Filter and Sort Names
+
+Only `FilterCriteria.FieldName` and `SortCriteria.Expression` values that name a mapped property of the record, or its column, are accepted. Matches are tried in order: property name, column name, property name ignoring case, column name ignoring case; the first rule that matches exactly one property is used. Any other name throws an `ArgumentException` before SQL is built, so filter and sort names taken from user input cannot inject SQL. Filters and sorts on a `[Column]`-mapped property use the mapped column name. Table, schema and column identifiers are quoted with the dialect's quote character doubled. Filtered `Get`, `GetList`, `Search` and `Count` send their queries in the scope's transaction and, when called asynchronously, with the call's `CancellationToken`.
 
 ### Filter Parameters
 
@@ -49,7 +116,7 @@ Each filter value is bound with the `DbType` its CLR type has in the handler's `
 | `Guid` | `Binary` | `Guid.ToByteArray()` |
 | `Boolean` | `Byte`, `Int16`, `Int32`, `Int64`, `Decimal` | `1` / `0` |
 
-Every other value is bound unchanged. The map applies to filter values only: `CreationHandler`, `RevisionHandler`, `PhysicalDeletionHandler` and get-by-identifier go through SimpleCRUD, which binds record values and keys with Dapper's defaults. To change one mapping, start from the provider's defaults: `new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>(), DbTypes.Default.With(typeof(String), DbType.AnsiString))`.
+Every other value is bound unchanged. Keys are bound the same way; written column values follow the narrower rule in [Record Values and Keys](#record-values-and-keys). To change one mapping, start from the provider's defaults: `new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>(), DbTypes.Default.With(typeof(String), DbType.AnsiString))`.
 
 ### Identifier Casing
 
@@ -58,9 +125,7 @@ The generators quote every table, schema and column name, so the name must match
 - **`Preserve`** (default) &ndash; names are quoted as written: `"Customer"`, `"Name"`. Use it when the schema was created with quoted mixed-case names.
 - **`Fold`** &ndash; names are folded the way the database folds unquoted names (upper case on Oracle; on PostgreSQL, ASCII `A`&ndash;`Z` to lower case, leaving other characters as they are) and then quoted, so `"CUSTOMER"` / `"customer"`. Reserved words such as `Date` or `Level` still work as column names. Column aliases keep the property name, so Dapper maps the results as before.
 
-Folding applies to every table, schema and column name, including names from `[Table]` and `[Column]`. It doesn't add word separators, so a `DisplayName` property becomes `DISPLAYNAME` / `displayname`; map snake_case columns with `[Column("display_name")]`. Pass the generator to the handler: `new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>(IdentifierCasing.Fold))`.
-
-`IdentifierCasing` only changes the queries the `SqlGenerator`s build: filtered `Get`, `GetList`, `Search` and `Count`. `CreationHandler`, `RevisionHandler`, `PhysicalDeletionHandler` and get-by-identifier go through SimpleCRUD, which quotes names as written. So `Fold` on its own suits read-only use. When the same records are also written, give `[Table]` and `[Column]` the stored names (`[Table("customer")]`, `[Column("name")]`) and keep `Preserve`; that matches for both reads and writes.
+Folding applies to every table, schema and column name, including names from `[Table]` and `[Column]`, in every statement: filtered `Get`, `GetList`, `Search` and `Count`, get-by-identifier, insert, update and delete. It doesn't add word separators, so a `DisplayName` property becomes `DISPLAYNAME` / `displayname`; map snake_case columns with `[Column("display_name")]`. Pass the same generator to every handler for the record: `new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>(IdentifierCasing.Fold), DbTypes.Default)`.
 
 SQL Server compares identifiers without regard to case under its default collations. MySQL compares column names without regard to case, but table names follow the server's `lower_case_table_names` setting, which is case-sensitive by default on Linux; give `[Table]` the stored name there. The SQL Server and MySQL generators always quote names as written.
 
@@ -70,7 +135,7 @@ SQL Server compares identifiers without regard to case under its default collati
 
 ### Search Ordering
 
-A search with no sort criteria orders by the record's key columns so pages don't repeat or skip rows. The key columns are the mapped properties marked `[Key]` (Dapper.SimpleCRUD or DataAnnotations), or the property named `Id` (ignoring case) when none is marked, the same rule SimpleCRUD uses for writes. A record with neither pages in an undefined order: SQL Server orders by `(select null)`, since it rejects `OFFSET ... FETCH` without `ORDER BY`, and the other providers emit no `ORDER BY`. A search with sort criteria uses only those criteria; include a unique column, such as the key, as the last sort when the others can tie.
+A search with no sort criteria orders by the record's key columns so pages don't repeat or skip rows. A record with no key pages in an undefined order: SQL Server orders by `(select null)`, since it rejects `OFFSET ... FETCH` without `ORDER BY`, and the other providers emit no `ORDER BY`. A search with sort criteria uses only those criteria; include a unique column, such as the key, as the last sort when the others can tie.
 
 Upgrading to 10.5.0:
 
@@ -84,21 +149,23 @@ Upgrading to 10.5.0:
 - A search with no sort criteria now orders by the record's key columns. Unsorted searches on SQL Server used to fail with "Invalid usage of the option FETCH"; the other providers returned pages in an undefined order.
 - `ISqlGenerator.GenerateSearchQuery` takes `IReadOnlyList<SortCriteria>` instead of `IOrderedEnumerable<SortCriteria>`. Custom generators must change their signature; the criteria are in priority order, as the built-in generators already treated them. Dotted sort paths such as `Address.City` are not a mapped property, so they throw `ArgumentException` like any other unknown name.
 - Filter values of type `DateOnly`, `TimeOnly`, `Int16` and `Byte[]` are now bound with an explicit `DbType` on every provider (except `TimeOnly` on Oracle), and `DateOnly` / `TimeOnly` values are converted to `DateTime` / `TimeSpan` first, so they no longer need a type handler. The provider type maps are now public as `DbTypes.Default` (a `DbTypeMap`), replacing the internal `DbTypeMap` classes.
-- `Create` throws `CreationException` when the insert returns `0` / `Guid.Empty` as the key (for example an `Int16` identity key, which SimpleCRUD does not read back), unless `CreationOptions` is created with `allowDefaultIdentifier: true`. The row has already been inserted in the scope's transaction, so dispose the unit of work without calling `SaveChanges` to roll it back.
-
-## `DateOnly` and `TimeOnly` Properties
-
-SimpleCRUD only generates insert/update columns for the types on its built-in "simple type" list, which leaves out `DateOnly` and `TimeOnly`. `CreationHandler` and `RevisionHandler` add those columns (including the nullable forms), so you don't need `[Editable(true)]` on them. The added columns follow SimpleCRUD's usual attribute rules: `[Column]`, `[Key]`, `[Required]`, `[IgnoreInsert]`, `[IgnoreUpdate]`, `[NotMapped]`, `[ReadOnly]` and `[Editable]` work the same as they do for a `DateTime` property. If another property already maps to the same column name, the column is written once, from that other property.
-
-The handlers do this by updating the column lists SimpleCRUD caches for each record type. They check those cached lists, and any cached UPDATE statement, on every write and restore the added columns if SimpleCRUD has rebuilt them, so you can still call SimpleCRUD's `Insert`/`Update` directly on the same record types elsewhere. A direct SimpleCRUD call writes only the columns SimpleCRUD itself knows about. A direct call made at the same moment a handler is restoring the cache can also leave that one handler statement without the added columns.
-
-Upgrading: you can remove `[Editable(true)]` attributes that were only there for `DateOnly`/`TimeOnly` columns. These values now go to Dapper as parameters, so Dapper must be able to bind them. If your Dapper version or database provider can't, register an `SqlMapper.TypeHandler<DateOnly>` and `SqlMapper.TypeHandler<TimeOnly>`. Without one, the write fails with an error instead of writing `NULL`.
-
-This works by reading private members of Dapper.SimpleCRUD (tested against 2.3.0), and only for record types that have `DateOnly`/`TimeOnly` properties. If a future SimpleCRUD version removes those members or changes `GetColumnName`'s signature, the write throws an `InvalidOperationException` that names the member.
+- **Dapper.SimpleCRUD is no longer used or referenced.** Create, revise, delete and get-by-identifier send SQL from the provider's `SqlGenerator`, so they follow the same mapping, quoting and `IdentifierCasing` as reads. `DateOnly`, `TimeOnly` and collection properties such as `IReadOnlyList<Guid>` (`uuid[]`) are now written, updated and read by get-by-identifier without `[Editable(true)]`; remove those attributes, and any type handlers registered only to make SimpleCRUD include them. Remove consumer handler subclasses that only unwrapped value-object identifiers; see [Identifier Mapping](#identifier-mapping).
+- The handlers are no longer repeated in each database-specific package. `RetrievalHandler` and `SearchHandler` are now in `YuckQi.Data.Sql.Dapper.Handlers.Read` (replacing the abstract `RetrievalHandlerBase` and `SearchHandlerBase` and the database packages' handlers), and `CreationHandler`, `RevisionHandler` and `PhysicalDeletionHandler` stay in `YuckQi.Data.Sql.Dapper.Handlers.Write`. All of them take the database package's `SqlGenerator` as their first constructor parameter, since SimpleCRUD's global dialect is gone, and use its `DbTypeMap` unless a map is passed: `new SearchHandler<Customer, Int32, IDbTransaction>()` becomes `new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>())`.
+- Mapping attributes are now YuckQi's own, in `YuckQi.Data.Sql.Dapper.Schema.Attributes`. Records annotated with Dapper.SimpleCRUD's attributes (`using Dapper;`) need that `using` changed, or a direct reference to Dapper.SimpleCRUD to keep compiling; the attributes are matched by name either way.
+- `ISqlGenerator` has new members: `GenerateInsertCommand`, `GenerateUpdateCommand`, `GenerateDeleteCommand`, `GenerateGetByKeyQuery`, `GeneratedKeyRetrieval`, `ParameterNaming` and `DbTypeMap`. Custom generators must implement them, binding values by `RecordSchema<TRecord>.GetParameterName` with their `ParameterNaming` and returning a generated key from the insert; see [Generated Keys](#generated-keys).
+- Integer keys are still treated as database-generated unless marked `[Required]`, as with SimpleCRUD, and the generated value is read back on every provider, now including `Int16` keys and value-object identifiers. An entity used as its own record can mark its class `[Required]` to insert its integer `Identifier` instead. `[IgnoreInsert]` on any key, such as a `Guid` with a database default, now also reads the generated value back. Keys of other types, such as `String`, are now inserted; SimpleCRUD left out every key that wasn't a `Guid` or marked `[Required]`.
+- Get-by-identifier now expects at most one row per key and throws `InvalidOperationException` if the key matches several.
+- `Create`, `Revise` and `Delete` throw `RecordMappingException<TDomainEntity, TRecord>`, an `InvalidOperationException` naming both types, when the mapper returns `null`. `Delete` used to pass the `null` record on to SimpleCRUD.
+- Filtered async `Get`, `GetList`, `Search` and `Count` now pass the call's `CancellationToken` to Dapper, so cancelling stops the database command; it used to be ignored.
+- Handlers throw `CompletedTransactionException` instead of a `NullReferenceException` when the transaction has already been committed or rolled back.
+- Empty `Guid` keys are still given a new value before the insert, as SimpleCRUD did, now from `Guid.CreateVersion7()` instead of SimpleCRUD's sequential `Guid`. Value-object keys wrapping a `Guid` are now given one too, and `Create` returns the new key when the entity was mapped to a separate record.
+- `RecordSchema<TRecord>` is no longer a static class: `RecordSchema<OrderRecord>.TableName` becomes `RecordSchema<OrderRecord>.Default.TableName`, one instance per record type shared by the generators and handlers.
+- Unlike SimpleCRUD, all mapped properties are written, not only "simple" types.
+- An entity used as its own record (no `TRecord`) with no `[Key]` or `Id` property now uses `Identifier` as its key, so get-by-identifier, revise and delete work for it. When it has one, `Identifier` is no longer selected, so it isn't filled on reads; map such entities to a dedicated record type.
 
 ## Dependencies
 
-- [Dapper.SimpleCRUD](https://www.nuget.org/packages/Dapper.SimpleCRUD)
+- [Dapper](https://www.nuget.org/packages/Dapper)
 - [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data)
 
 ## Installation
