@@ -35,7 +35,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapp
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var predicate = parameters.ToPredicate<TRecord>();
+        var predicate = parameters.ToPredicate<TRecord>(scope.Model);
         var record = scope.Set<TRecord>().AsQueryable().Where(predicate).SingleOrDefault();
         var entity = MapToEntity(record);
 
@@ -46,7 +46,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapp
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var predicate = parameters.ToPredicate<TRecord>();
+        var predicate = parameters.ToPredicate<TRecord>(scope.Model);
         var record = await scope.Set<TRecord>().AsQueryable().Where(predicate).SingleOrDefaultAsync(cancellationToken);
         var entity = MapToEntity(record);
 
@@ -57,7 +57,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapp
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var predicate = parameters.ToPredicate<TRecord>();
+        var predicate = parameters.ToPredicate<TRecord>(scope.Model);
         var records = scope.Set<TRecord>().AsQueryable().Where(predicate).ToList();
         var entities = MapToEntityCollection(records);
 
@@ -68,7 +68,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapp
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var predicate = parameters.ToPredicate<TRecord>();
+        var predicate = parameters.ToPredicate<TRecord>(scope.Model);
         var records = await scope.Set<TRecord>().AsQueryable().Where(predicate).ToListAsync(cancellationToken);
         var entities = MapToEntityCollection(records);
 

@@ -16,6 +16,8 @@ internal class TestDbContext(DbContextOptions<TestDbContext> options) : DbContex
 
     public DbSet<PersonRecord> People => Set<PersonRecord>();
 
+    public DbSet<ShipmentRecord> Shipments => Set<ShipmentRecord>();
+
     public DbSet<SurLaTableRecord> SurLaTable => Set<SurLaTableRecord>();
 
     public DbSet<TagRecord> Tags => Set<TagRecord>();
@@ -53,6 +55,13 @@ internal class TestDbContext(DbContextOptions<TestDbContext> options) : DbContex
             t.HasKey(u => u.Id);
             t.Property(u => u.Id).ValueGeneratedNever();
             t.OwnsOne(u => u.Address);
+        });
+        modelBuilder.Entity<ShipmentRecord>(t =>
+        {
+            t.HasKey(u => u.Id);
+            t.Property(u => u.Id).ValueGeneratedNever();
+            t.Property(u => u.ReportedState).HasConversion<String>();
+            t.Ignore(u => u.Identifier);
         });
         modelBuilder.Entity<SurLaTableRecord>(t =>
         {
