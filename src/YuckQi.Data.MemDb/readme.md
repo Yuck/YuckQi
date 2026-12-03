@@ -17,7 +17,7 @@ The handlers follow the other providers, so code that works against MemDb also w
 
 - Expressions passed to `RetrievalHandler` and `SearchHandler` are translated into filter criteria the same way as in the other providers. Only `&&`, comparisons between a member and a value, and `String.Contains` are supported; `||`, other method calls and comparisons between two members throw `NotSupportedException`.
 - Every handler throws `ArgumentNullException` for a `null` scope.
-- `Get` with an expression, filter criteria or an object throws `InvalidOperationException` when more than one entity matches, as Dapper, MongoDB and DynamoDB do. Entity Framework and RavenDB return the first match instead; use `GetList` when several entities can match.
+- `Get` with an expression, filter criteria or an object throws `InvalidOperationException` when more than one entity matches, as every other provider does; use `GetList` when several entities can match.
 - Entities are copied when they are stored and when they are returned, so changing an entity after `Create`, `Revise` or a read does not change the store until it is passed to `Revise`. The copy is deep: nested objects, collections and arrays are copied, and references shared within one entity, including cycles, stay shared in the copy. Strings, delegates and `Type` instances are not copied. Objects that depend on their reference identity, such as dictionary keys that use reference equality, do not keep working in the copy.
 
 ### Unit of Work

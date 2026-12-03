@@ -183,7 +183,7 @@ public class RetrievalHandlerTests
         var options = new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase("Retrieval_Get_GreaterThan").Options;
         using var context = new TestDbContext(options);
         var handler = new RetrievalHandler<SurLaTableRecord, Int32, TestDbContext>();
-        var parameters = new[] { new FilterCriteria("Id", FilterOperation.GreaterThan, 1) };
+        var parameters = new[] { new FilterCriteria("Id", FilterOperation.GreaterThan, 2) };
 
         context.SurLaTable.Add(new SurLaTableRecord { Id = 1, Name = "A" });
         context.SurLaTable.Add(new SurLaTableRecord { Id = 2, Name = "B" });
@@ -193,6 +193,52 @@ public class RetrievalHandlerTests
         var result = handler.Get(parameters, context);
 
         Assert.That(result, Is.Not.Null);
-        Assert.That(result?.Identifier, Is.GreaterThan(1));
+        Assert.That(result?.Identifier, Is.EqualTo(3));
+    }
+
+    [Test]
+    public void Get_ByFilterCriteria_WhenSeveralMatch_ThrowsInvalidOperationException()
+    {
+        var options = new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase("Retrieval_Get_SeveralMatch").Options;
+        using var context = new TestDbContext(options);
+        var handler = new RetrievalHandler<SurLaTableRecord, Int32, TestDbContext>();
+        var parameters = new[] { new FilterCriteria("Name", "Same") };
+
+        context.SurLaTable.Add(new SurLaTableRecord { Id = 1, Name = "Same" });
+        context.SurLaTable.Add(new SurLaTableRecord { Id = 2, Name = "Same" });
+        context.SaveChanges();
+
+        Assert.Throws<InvalidOperationException>(() => handler.Get(parameters, context));
+    }
+
+    [Test]
+    public async Task GetAsync_ByFilterCriteria_WhenSeveralMatch_ThrowsInvalidOperationException()
+    {
+        var options = new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase("Retrieval_GetAsync_SeveralMatch").Options;
+        await using var context = new TestDbContext(options);
+        var handler = new RetrievalHandler<SurLaTableRecord, Int32, TestDbContext>();
+        var parameters = new[] { new FilterCriteria("Name", "Same") };
+
+        context.SurLaTable.Add(new SurLaTableRecord { Id = 1, Name = "Same" });
+        context.SurLaTable.Add(new SurLaTableRecord { Id = 2, Name = "Same" });
+        await context.SaveChangesAsync(CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Get(parameters, context, CancellationToken.None));
+    }
+
+    [Test]
+    public async Task GetAsync_ByFilterCriteria_WhenNoneMatch_ReturnsNull()
+    {
+        var options = new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase("Retrieval_GetAsync_NoneMatch").Options;
+        await using var context = new TestDbContext(options);
+        var handler = new RetrievalHandler<SurLaTableRecord, Int32, TestDbContext>();
+        var parameters = new[] { new FilterCriteria("Name", "Missing") };
+
+        context.SurLaTable.Add(new SurLaTableRecord { Id = 1, Name = "Other" });
+        await context.SaveChangesAsync(CancellationToken.None);
+
+        var result = await handler.Get(parameters, context, CancellationToken.None);
+
+        Assert.That(result, Is.Null);
     }
 }

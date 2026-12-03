@@ -47,7 +47,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
         ArgumentNullException.ThrowIfNull(scope);
 
         var query = scope.Advanced.AsyncDocumentQuery<TDocument>().ApplyFilter(parameters);
-        var document = await query.FirstOrDefaultAsync(cancellationToken);
+        var document = await query.SingleOrDefaultAsync(cancellationToken);
         var entity = MapToEntity(document);
 
         return entity;
