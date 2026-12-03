@@ -18,7 +18,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapper?
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var predicate = parameters.ToPredicate<TRecord>();
+        var predicate = parameters.ToPredicate<TRecord>(scope.Model);
         var total = scope.Set<TRecord>().AsQueryable().Where(predicate).Count();
 
         return total;
@@ -28,7 +28,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapper?
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var predicate = parameters.ToPredicate<TRecord>();
+        var predicate = parameters.ToPredicate<TRecord>(scope.Model);
         var total = await scope.Set<TRecord>().AsQueryable().Where(predicate).CountAsync(cancellationToken);
 
         return total;
@@ -38,7 +38,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapper?
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var predicate = parameters.ToPredicate<TRecord>();
+        var predicate = parameters.ToPredicate<TRecord>(scope.Model);
         var query = OrderBy(scope.Set<TRecord>().AsQueryable().Where(predicate), sort, scope);
         var records = query.Skip(page.GetOffset()).Take(page.PageSize).ToList();
         var entities = MapToEntityCollection(records);
@@ -50,7 +50,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapper?
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var predicate = parameters.ToPredicate<TRecord>();
+        var predicate = parameters.ToPredicate<TRecord>(scope.Model);
         var query = OrderBy(scope.Set<TRecord>().AsQueryable().Where(predicate), sort, scope);
         var records = await query.Skip(page.GetOffset()).Take(page.PageSize).ToListAsync(cancellationToken);
         var entities = MapToEntityCollection(records);

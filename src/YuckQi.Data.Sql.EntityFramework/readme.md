@@ -10,7 +10,16 @@ An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) f
 - **`PhysicalDeletionHandler`** &ndash; finds the stored record by the mapped record's primary key and removes it via `DbSet.Remove`
 - **`RetrievalHandler`** &ndash; retrieval by identifier or filter criteria using `DbSet.Find` and LINQ. `Get` with filter criteria uses `SingleOrDefault` and throws `InvalidOperationException` when more than one record matches
 - **`SearchHandler`** &ndash; paginated search with filtering and sorting via LINQ. A search with no sort criteria orders by the entity's primary key so pages don't repeat or skip rows; keyless entity types page in an undefined order
-- **`FilterCriteriaExtensions`** &ndash; builds `Expression<Func<T, Boolean>>` predicates from `FilterCriteria` for use with `IQueryable`; `FilterOperation.Contains` maps to `String.Contains` (case sensitivity follows the EF provider/collation)
+- **`FilterCriteriaExtensions`** &ndash; builds `Expression<Func<T, Boolean>>` predicates from `FilterCriteria` for use with `IQueryable`; `FilterOperation.Contains` maps to `String.Contains` (case sensitivity follows the EF provider/collation). See [Filtering](#filtering).
+
+## Filtering
+
+- Filter values are sent to the database as parameters, the way EF treats variables captured in a LINQ query, so queries that differ only in their values share one compiled query and one database plan. A `null` value is compared with `IS NULL`.
+- `In` lists are parameterized collections, so the EF provider's collection setting applies. EF 10 sends each member as its own parameter, such as `IN (@Value1, @Value2)`; call `UseParameterizedCollectionMode(ParameterTranslationMode.Constant)` on the provider options to inline them instead.
+- Values are converted to the property's type: numbers are widened or narrowed (`Int64` for an `Int32` property; a fraction for an integer property throws `ArgumentException`), integers and names (case-insensitive) become enum values, and strings are parsed into `Guid`, `DateOnly`, `DateTime`, `DateTimeOffset` and similar types with the invariant culture. A value that cannot be converted throws `ArgumentException`.
+- `GreaterThan`, `GreaterThanOrEqual`, `LessThan` and `LessThanOrEqual` on enum properties compare the enum's underlying number. They throw `NotSupportedException` when the model stores the enum as something other than a number, such as with `HasConversion<String>()`, because the database would compare the stored names instead. `Equal`, `NotEqual` and `In` work for any storage.
+- `In` takes any collection; each member is converted as above. A `null` member matches `null` values of a nullable property and is ignored for a non-nullable one. A `String` value is a single value, not a collection of characters, unless the property is a `Char`.
+- Field names match the property with the same case first. When there is none, a case-insensitive match is used if exactly one property matches; when several do (such as `Url` and `URL`), `InvalidOperationException` is thrown.
 
 ## Identifiers on create
 
@@ -48,6 +57,11 @@ Upgrading to 10.5.0:
 - `Revise` writes only changed columns instead of every column, and no longer attaches related entities reachable from the record. Owned references are still revised.
 - `Revise` and `Delete` look the record up in the database when it is not tracked, which costs a query (one query per batch for `Revise` of several entities).
 - The concurrency token on the revised entity is now always the expected value, also after `Get` in the same context. Changing an application-managed token on the entity before `Revise` now causes `DbUpdateConcurrencyException`.
+- Filter values are now sent as SQL parameters. They used to be inlined as literals, so every distinct value compiled a new query and added a plan to the database's plan cache. `In` lists follow the provider's parameterized collection mode (separate parameters by default in EF 10).
+- Filter values of another type than the property are now converted, such as `Int64` for `Int32`, `Int32` or a name for an enum, and a string for a `Guid` or `DateOnly`. They used to throw `ArgumentException` ("Argument types do not match"). A value that cannot be converted throws `ArgumentException` with the field name.
+- Range filters (`GreaterThan` and the like) on enum properties stored as numbers now work; they used to throw `InvalidOperationException`. On enums stored as strings they throw `NotSupportedException`.
+- `In` now works on nullable and enum properties, converts members such as `Int64` for `Int32`, and accepts `null` members. It used to throw `InvalidCastException`. A `String` value for `In` is now one value; it used to be split into characters.
+- A field name that matches several properties when case is ignored (such as `url` for `Url` and `URL`) now throws `InvalidOperationException` naming them, instead of `AmbiguousMatchException`. An exact-case name such as `Url` now resolves to that property.
 
 ## Dependencies
 
