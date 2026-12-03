@@ -165,16 +165,16 @@ public class SearchHandlerTests
         findFluent.Setup(t => t.ToCursor(It.IsAny<CancellationToken>())).Returns(cursor.Object);
         findFluent.Setup(t => t.ToCursorAsync(It.IsAny<CancellationToken>())).ReturnsAsync(cursor.Object);
 
+        var scope = new Mock<IClientSessionHandle>();
         var collection = new Mock<IMongoCollection<SurLaTableDocument>>();
 
-        collection.Setup(t => t.FindSync(It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<FindOptions<SurLaTableDocument, SurLaTableDocument>>(), It.IsAny<CancellationToken>())).Returns(cursor.Object);
-        collection.Setup(t => t.FindAsync(It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<FindOptions<SurLaTableDocument, SurLaTableDocument>>(), It.IsAny<CancellationToken>())).ReturnsAsync(cursor.Object);
-        collection.Setup(t => t.CountDocuments(It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<CountOptions>(), It.IsAny<CancellationToken>())).Returns(count);
-        collection.Setup(t => t.CountDocumentsAsync(It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<CountOptions>(), It.IsAny<CancellationToken>())).ReturnsAsync(count);
+        collection.Setup(t => t.FindSync(scope.Object, It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<FindOptions<SurLaTableDocument, SurLaTableDocument>>(), It.IsAny<CancellationToken>())).Returns(cursor.Object);
+        collection.Setup(t => t.FindAsync(scope.Object, It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<FindOptions<SurLaTableDocument, SurLaTableDocument>>(), It.IsAny<CancellationToken>())).ReturnsAsync(cursor.Object);
+        collection.Setup(t => t.CountDocuments(scope.Object, It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<CountOptions>(), It.IsAny<CancellationToken>())).Returns(count);
+        collection.Setup(t => t.CountDocumentsAsync(scope.Object, It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<CountOptions>(), It.IsAny<CancellationToken>())).ReturnsAsync(count);
 
         var database = new Mock<IMongoDatabase>();
         var client = new Mock<IMongoClient>();
-        var scope = new Mock<IClientSessionHandle>();
 
         database.Setup(t => t.GetCollection<SurLaTableDocument>(It.IsAny<String>(), It.IsAny<MongoCollectionSettings>())).Returns(collection.Object);
         client.Setup(t => t.GetDatabase(It.IsAny<String>(), It.IsAny<MongoDatabaseSettings>())).Returns(database.Object);

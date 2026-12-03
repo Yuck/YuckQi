@@ -8,7 +8,7 @@ public class UnitOfWork<TScope, TDbConnection> : IUnitOfWork<TScope> where TScop
 {
     private TDbConnection? _connection;
     private readonly IsolationLevel _isolation;
-    private readonly Object _lock = new();
+    private readonly Lock _lock = new();
     private TScope? _transaction;
 
     public UnitOfWork(TDbConnection connection, IsolationLevel isolation = IsolationLevel.ReadCommitted)

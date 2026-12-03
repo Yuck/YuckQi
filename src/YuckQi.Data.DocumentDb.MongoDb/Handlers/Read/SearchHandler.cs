@@ -24,7 +24,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = parameters.ToFilterDefinition<TDocument>();
-        var total = collection.CountDocuments(filter);
+        var total = collection.CountDocuments(scope, filter);
 
         return ToTotalCount(total);
     }
@@ -36,7 +36,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = parameters.ToFilterDefinition<TDocument>();
-        var total = await collection.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
+        var total = await collection.CountDocumentsAsync(scope, filter, cancellationToken: cancellationToken);
 
         return ToTotalCount(total);
     }
@@ -48,7 +48,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = parameters.ToFilterDefinition<TDocument>();
-        var documents = collection.Find(filter)
+        var documents = collection.Find(scope, filter)
                                   .Sort(GetSortDefinition(sort))
                                   .Skip(page.GetOffset())
                                   .Limit(page.PageSize)
@@ -65,7 +65,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = parameters.ToFilterDefinition<TDocument>();
-        var documents = await collection.Find(filter)
+        var documents = await collection.Find(scope, filter)
                                         .Sort(GetSortDefinition(sort))
                                         .Skip(page.GetOffset())
                                         .Limit(page.PageSize)

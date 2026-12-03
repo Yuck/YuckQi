@@ -216,17 +216,17 @@ public class RetrievalHandlerTests
 
     private static Mock<IClientSessionHandle> CreateMockScope(IAsyncCursor<SurLaTableDocument>? syncCursor = null, IAsyncCursor<SurLaTableDocument>? asyncCursor = null)
     {
+        var scope = new Mock<IClientSessionHandle>();
         var collection = new Mock<IMongoCollection<SurLaTableDocument>>();
 
         if (syncCursor is not null)
-            collection.Setup(t => t.FindSync(It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<FindOptions<SurLaTableDocument, SurLaTableDocument>>(), It.IsAny<CancellationToken>())).Returns(syncCursor);
+            collection.Setup(t => t.FindSync(scope.Object, It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<FindOptions<SurLaTableDocument, SurLaTableDocument>>(), It.IsAny<CancellationToken>())).Returns(syncCursor);
 
         if (asyncCursor is not null)
-            collection.Setup(t => t.FindAsync(It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<FindOptions<SurLaTableDocument, SurLaTableDocument>>(), It.IsAny<CancellationToken>())).ReturnsAsync(asyncCursor);
+            collection.Setup(t => t.FindAsync(scope.Object, It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<FindOptions<SurLaTableDocument, SurLaTableDocument>>(), It.IsAny<CancellationToken>())).ReturnsAsync(asyncCursor);
 
         var database = new Mock<IMongoDatabase>();
         var client = new Mock<IMongoClient>();
-        var scope = new Mock<IClientSessionHandle>();
 
         database.Setup(t => t.GetCollection<SurLaTableDocument>(It.IsAny<String>(), It.IsAny<MongoCollectionSettings>())).Returns(collection.Object);
         client.Setup(t => t.GetDatabase(It.IsAny<String>(), It.IsAny<MongoDatabaseSettings>())).Returns(database.Object);

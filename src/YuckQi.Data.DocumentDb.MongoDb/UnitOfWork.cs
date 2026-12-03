@@ -6,69 +6,158 @@ namespace YuckQi.Data.DocumentDb.MongoDb;
 public class UnitOfWork : IUnitOfWork<IClientSessionHandle>
 {
     private readonly IMongoClient _client;
-    private readonly Object _lock = new ();
+    private IClientSessionHandle? _committing;
+    private Boolean _disposed;
+    private readonly Lock _lock = new ();
     private readonly ClientSessionOptions? _options;
-    private Lazy<IClientSessionHandle>? _session;
+    private IClientSessionHandle? _session;
+    private readonly Boolean _transactional;
 
-    public IClientSessionHandle Scope => _session is not null ? _session.Value : throw new InvalidOperationException();
+    public IClientSessionHandle Scope
+    {
+        get
+        {
+            lock (_lock)
+            {
+                if (_disposed)
+                    throw new InvalidOperationException();
 
-    public UnitOfWork(IMongoClient client, ClientSessionOptions? options = null)
+                if (_session is not null)
+                    return _session;
+
+                _session = StartSession();
+
+                return _session;
+            }
+        }
+    }
+
+    public UnitOfWork(IMongoClient client, ClientSessionOptions? options = null, Boolean transactional = true)
     {
         ArgumentNullException.ThrowIfNull(client);
 
         _client = client;
         _options = options;
-        _session = new Lazy<IClientSessionHandle>(() => _client.StartSession(_options));
+        _transactional = transactional;
     }
 
     public void Dispose()
     {
-        if (_session is null)
+        var session = default(IClientSessionHandle?);
+
+        lock (_lock)
+        {
+            session = ReferenceEquals(_session, _committing) ? null : _session;
+
+            _disposed = true;
+            _session = null;
+        }
+
+        if (session is null)
             return;
 
-        if (Scope.IsInTransaction)
-            Scope.AbortTransaction();
-
-        Scope.Dispose();
-
-        _session = null;
+        try
+        {
+            if (session.IsInTransaction)
+                session.AbortTransaction();
+        }
+        finally
+        {
+            session.Dispose();
+        }
     }
 
     public void SaveChanges()
     {
-        lock (_lock)
+        var session = BeginCommit();
+        if (session is null)
+            return;
+
+        try
         {
-            if (_session is null)
-                throw new InvalidOperationException();
-
-            if (Scope.IsInTransaction)
-                Scope.CommitTransaction();
-
-            _session = new Lazy<IClientSessionHandle>(() => _client.StartSession(_options));
+            if (session.IsInTransaction)
+                session.CommitTransaction();
+        }
+        finally
+        {
+            EndCommit(session);
         }
     }
 
-    public Task SaveChanges(CancellationToken cancellationToken)
+    public async Task SaveChanges(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var session = BeginCommit();
+        if (session is null)
+            return;
+
+        try
+        {
+            if (session.IsInTransaction)
+                await session.CommitTransactionAsync(cancellationToken);
+        }
+        finally
+        {
+            EndCommit(session);
+        }
+    }
+
+    private IClientSessionHandle? BeginCommit()
     {
         lock (_lock)
         {
-            if (_session is null)
+            if (_disposed || _committing is not null)
                 throw new InvalidOperationException();
 
-            cancellationToken.ThrowIfCancellationRequested();
+            _committing = _session;
 
-            if (Scope.IsInTransaction)
-            {
-                var task = Scope.CommitTransactionAsync(cancellationToken);
-
-                _session = new Lazy<IClientSessionHandle>(() => _client.StartSession(_options));
-
-                return task;
-            }
-
-            _session = new Lazy<IClientSessionHandle>(() => _client.StartSession(_options));
-
-            return Task.CompletedTask;
+            return _session;
         }
+    }
+
+    private void EndCommit(IClientSessionHandle session)
+    {
+        lock (_lock)
+        {
+            _committing = null;
+
+            if (ReferenceEquals(_session, session))
+                _session = null;
+        }
+
+        session.Dispose();
+    }
+
+    private TransactionOptions GetTransactionOptions()
+    {
+        var defaults = _options?.DefaultTransactionOptions;
+        if (defaults is null)
+            return new TransactionOptions(readPreference: ReadPreference.Primary);
+
+        if (defaults.ReadPreference is not null)
+            return defaults;
+
+        return defaults.With(readPreference: ReadPreference.Primary);
+    }
+
+    private IClientSessionHandle StartSession()
+    {
+        var session = _client.StartSession(_options);
+        if (! _transactional)
+            return session;
+
+        try
+        {
+            session.StartTransaction(GetTransactionOptions());
+        }
+        catch (Exception)
+        {
+            session.Dispose();
+
+            throw;
+        }
+
+        return session;
     }
 }

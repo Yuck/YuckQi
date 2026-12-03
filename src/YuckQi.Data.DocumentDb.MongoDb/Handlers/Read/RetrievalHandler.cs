@@ -22,7 +22,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var field = DocumentType.GetIdentifierFieldDefinition<TDocument, TIdentifier>();
         var filter = Builders<TDocument>.Filter.Eq(field, identifier);
-        var reader = collection.FindSync(filter);
+        var reader = collection.FindSync(scope, filter);
         var document = GetDocument(reader);
         var entity = MapToEntity(document);
 
@@ -37,7 +37,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var field = DocumentType.GetIdentifierFieldDefinition<TDocument, TIdentifier>();
         var filter = Builders<TDocument>.Filter.Eq(field, identifier);
-        var reader = await collection.FindAsync(filter, cancellationToken: cancellationToken);
+        var reader = await collection.FindAsync(scope, filter, cancellationToken: cancellationToken);
         var document = GetDocument(reader);
         var entity = MapToEntity(document);
 
@@ -51,7 +51,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = parameters.ToFilterDefinition<TDocument>();
-        var reader = collection.FindSync(filter);
+        var reader = collection.FindSync(scope, filter);
         var document = GetDocument(reader);
         var entity = MapToEntity(document);
 
@@ -65,7 +65,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = parameters.ToFilterDefinition<TDocument>();
-        var reader = await collection.FindAsync(filter, cancellationToken: cancellationToken);
+        var reader = await collection.FindAsync(scope, filter, cancellationToken: cancellationToken);
         var document = GetDocument(reader);
         var entity = MapToEntity(document);
 
@@ -79,7 +79,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = parameters.ToFilterDefinition<TDocument>();
-        var reader = collection.FindSync(filter);
+        var reader = collection.FindSync(scope, filter);
         var documents = GetDocuments(reader);
         var entities = MapToEntityCollection(documents);
 
@@ -93,7 +93,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
         var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = parameters.ToFilterDefinition<TDocument>();
-        var reader = await collection.FindAsync(filter, cancellationToken: cancellationToken);
+        var reader = await collection.FindAsync(scope, filter, cancellationToken: cancellationToken);
         var documents = GetDocuments(reader);
         var entities = MapToEntityCollection(documents);
 
