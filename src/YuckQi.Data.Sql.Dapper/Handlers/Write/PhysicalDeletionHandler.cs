@@ -1,26 +1,49 @@
 using System.Data;
 using Dapper;
 using YuckQi.Data.Handlers.Write.Abstract;
+using YuckQi.Data.Sql.Dapper.Abstract.Interfaces;
+using YuckQi.Data.Sql.Dapper.Exceptions;
+using YuckQi.Data.Sql.Dapper.Filtering;
+using YuckQi.Data.Sql.Dapper.Schema;
 using YuckQi.Domain.Entities.Abstract.Interfaces;
 using YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces;
 
 namespace YuckQi.Data.Sql.Dapper.Handlers.Write;
 
-public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope> : PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope?, TDomainEntity> where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IDbTransaction?;
+public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope>(ISqlGenerator sqlGenerator, IReadOnlyDictionary<Type, DbType>? dbTypeMap = null) : PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope?, TDomainEntity>(sqlGenerator, dbTypeMap) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IDbTransaction?;
 
-public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapper? mapper = null) : PhysicalDeletionHandlerBase<TDomainEntity, TIdentifier, TScope?, TRecord>(mapper) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IDbTransaction?
+public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TRecord>(ISqlGenerator sqlGenerator, IReadOnlyDictionary<Type, DbType>? dbTypeMap = null, IMapper? mapper = null) : PhysicalDeletionHandlerBase<TDomainEntity, TIdentifier, TScope?, TRecord>(mapper) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IDbTransaction?
 {
+    private const String Operation = "delete";
+
+    private readonly RecordParameters<TRecord> _parameters = new(RecordSchema<TRecord>.Default, new DbTypeMap(dbTypeMap ?? sqlGenerator.DbTypeMap), sqlGenerator.ParameterNaming);
+
+    public PhysicalDeletionHandler(ISqlGenerator sqlGenerator, IMapper mapper) : this(sqlGenerator, null, mapper) { }
+
     protected override Boolean DoDelete(TDomainEntity entity, TScope? scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        return scope.Connection.Delete(MapToData(entity), scope) > 0;
+        var connection = scope.Connection ?? throw new CompletedTransactionException();
+        var command = new CommandDefinition(sqlGenerator.GenerateDeleteCommand(), GetParameters(entity), scope);
+
+        return connection.Execute(command) > 0;
     }
 
     protected override async Task<Boolean> DoDelete(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        return await scope.Connection.DeleteAsync(MapToData(entity), scope) > 0;
+        var connection = scope.Connection ?? throw new CompletedTransactionException();
+        var command = new CommandDefinition(sqlGenerator.GenerateDeleteCommand(), GetParameters(entity), scope, cancellationToken: cancellationToken);
+
+        return await connection.ExecuteAsync(command) > 0;
+    }
+
+    private DynamicParameters GetParameters(TDomainEntity entity)
+    {
+        var record = MapToData(entity) ?? throw new RecordMappingException<TDomainEntity, TRecord>(Operation);
+
+        return _parameters.ForKeyOf(record);
     }
 }

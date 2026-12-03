@@ -1,19 +1,20 @@
 # YuckQi.Data.Sql.Dapper.MySql
 
-An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) for MySQL databases using Dapper and SimpleCRUD.
+An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) for MySQL databases using Dapper.
 
 ## Key Types
 
 - **`SqlGenerator<TRecord>`** &ndash; MySQL-specific `ISqlGenerator` implementation using backtick-quoted identifiers, `LIMIT`/`OFFSET` pagination, and `lower(convert(column using utf8mb4)) LIKE lower(value)` with `ESCAPE` for `FilterOperation.Contains` (a case-insensitive substring match whatever the connection or column collation, including on `BINARY`, `VARBINARY` and `BLOB` columns, which `lower()` alone leaves unchanged). A search with no sort orders by the record's key columns
-- **`RetrievalHandler`** &ndash; concrete retrieval handler pre-configured for MySQL
-- **`SearchHandler`** &ndash; concrete paginated search handler pre-configured for MySQL
+- **Handlers** &ndash; use `RetrievalHandler`, `SearchHandler`, `CreationHandler`, `RevisionHandler` and `PhysicalDeletionHandler` from YuckQi.Data.Sql.Dapper with this package's `SqlGenerator`: `new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>())`. They bind values with `DbTypes.Default` unless you pass a map. A generated key is read back with `last_insert_id()`, which only reports `AUTO_INCREMENT` columns. The insert resets it to `0` first and reads `0` as `null`, so a key filled by a trigger or a column default makes `Create` throw `CreationException` instead of returning the key of an earlier insert on the same connection. See the [YuckQi.Data.Sql.Dapper readme](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper) for which columns they read and write and how identifiers are mapped to keys
 
-All handlers provide overloads with an explicit `TRecord` type parameter for domain-to-record mapping.
+Each handler has an overload with an explicit `TRecord` type parameter for domain-to-record mapping.
 
 Table and column names are quoted as written. MySQL compares column names without regard to case, but table names follow the server's `lower_case_table_names` setting, which is case-sensitive by default on Linux, so give `[Table]` the stored name, such as `[Table("customer")]`.
 
 Upgrading to 10.5.0:
 
+- This package no longer has handler classes. Use `RetrievalHandler` and `SearchHandler` from `YuckQi.Data.Sql.Dapper.Handlers.Read`, and `CreationHandler`, `RevisionHandler` and `PhysicalDeletionHandler` from `YuckQi.Data.Sql.Dapper.Handlers.Write`, passing this package's `SqlGenerator` as the first constructor argument: `new RetrievalHandler<Customer, Int32, IDbTransaction>()` becomes `new RetrievalHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>())`. The handlers still use `DbTypes.Default` unless you pass a map.
+- Create, revise, delete and get-by-identifier no longer go through Dapper.SimpleCRUD. `DateOnly` and `TimeOnly` properties are written without `[Editable(true)]`.
 - `DateOnly`, `TimeOnly`, `Int16` and `Byte[]` filter values are bound as `date`, `time`, `smallint` and `varbinary`. `DbTypes.Default` exposes the type map the handlers use.
 
 ## Dependencies

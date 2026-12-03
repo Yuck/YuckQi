@@ -1,9 +1,9 @@
 using System.Data;
-using Dapper;
 using Moq;
 using NUnit.Framework;
 using YuckQi.Data.Filtering;
-using YuckQi.Data.Sql.Dapper.Oracle.Handlers.Read;
+using YuckQi.Data.Sql.Dapper.Handlers.Read;
+using YuckQi.Data.Sql.Dapper.Schema.Attributes;
 using YuckQi.Domain.Entities.Abstract;
 using YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces;
 
@@ -14,7 +14,7 @@ public class RetrievalHandlerTests
     [Test]
     public void DefaultConstructor_CreatesInstance()
     {
-        var handler = new RetrievalHandler<SurLaTableEntity, Int32, IDbTransaction>();
+        var handler = new RetrievalHandler<SurLaTableEntity, Int32, IDbTransaction>(new SqlGenerator<SurLaTableEntity>());
 
         Assert.That(handler, Is.Not.Null);
     }
@@ -31,7 +31,7 @@ public class RetrievalHandlerTests
     [Test]
     public void MapperConstructor_CreatesInstance()
     {
-        var handler = new RetrievalHandler<SurLaTableEntity, Int32, IDbTransaction, SurLaTableEntity>(new Mock<IMapper>().Object);
+        var handler = new RetrievalHandler<SurLaTableEntity, Int32, IDbTransaction, SurLaTableEntity>(new SqlGenerator<SurLaTableEntity>(), new Mock<IMapper>().Object);
 
         Assert.That(handler, Is.Not.Null);
     }
@@ -48,7 +48,7 @@ public class RetrievalHandlerTests
     [Test]
     public void Get_WithNullScope_ThrowsArgumentNullException()
     {
-        var handler = new RetrievalHandler<SurLaTableEntity, Int32, IDbTransaction>();
+        var handler = new RetrievalHandler<SurLaTableEntity, Int32, IDbTransaction>(new SqlGenerator<SurLaTableEntity>());
 
         Assert.Throws<ArgumentNullException>(() => handler.Get(1, null));
     }
@@ -56,7 +56,7 @@ public class RetrievalHandlerTests
     [Test]
     public void Get_WithFilterCriteria_AndNullScope_ThrowsArgumentNullException()
     {
-        var handler = new RetrievalHandler<SurLaTableEntity, Int32, IDbTransaction>();
+        var handler = new RetrievalHandler<SurLaTableEntity, Int32, IDbTransaction>(new SqlGenerator<SurLaTableEntity>());
         var parameters = new[] { new FilterCriteria("Name", "ABC") };
 
         Assert.Throws<ArgumentNullException>(() => handler.Get(parameters, null));
@@ -65,7 +65,7 @@ public class RetrievalHandlerTests
     [Test]
     public void GetList_WithNullScope_ThrowsArgumentNullException()
     {
-        var handler = new RetrievalHandler<SurLaTableEntity, Int32, IDbTransaction>();
+        var handler = new RetrievalHandler<SurLaTableEntity, Int32, IDbTransaction>(new SqlGenerator<SurLaTableEntity>());
 
         Assert.Throws<ArgumentNullException>(() => handler.GetList(null));
     }

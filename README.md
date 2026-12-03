@@ -33,7 +33,7 @@ Handlers follow a template-method pattern: you implement provider-specific logic
 | **YuckQi.Data.DocumentDb.MongoDb** | [![NuGet](https://img.shields.io/nuget/v/YuckQi.Data.DocumentDb.MongoDb.svg)](https://www.nuget.org/packages/YuckQi.Data.DocumentDb.MongoDb) | MongoDB. |
 | **YuckQi.Data.DocumentDb.RavenDb** | [![NuGet](https://img.shields.io/nuget/v/YuckQi.Data.DocumentDb.RavenDb.svg)](https://www.nuget.org/packages/YuckQi.Data.DocumentDb.RavenDb) | RavenDB. |
 | **YuckQi.Data.MemDb** | [![NuGet](https://img.shields.io/nuget/v/YuckQi.Data.MemDb.svg)](https://www.nuget.org/packages/YuckQi.Data.MemDb) | In-memory implementation (ConcurrentDictionary). |
-| **YuckQi.Data.Sql.Dapper** | [![NuGet](https://img.shields.io/nuget/v/YuckQi.Data.Sql.Dapper.svg)](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper) | SQL via Dapper + SimpleCRUD (base). |
+| **YuckQi.Data.Sql.Dapper** | [![NuGet](https://img.shields.io/nuget/v/YuckQi.Data.Sql.Dapper.svg)](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper) | SQL via Dapper (base). |
 | **YuckQi.Data.Sql.Dapper.MySql** | [![NuGet](https://img.shields.io/nuget/v/YuckQi.Data.Sql.Dapper.MySql.svg)](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper.MySql) | MySQL (Dapper). |
 | **YuckQi.Data.Sql.Dapper.Oracle** | [![NuGet](https://img.shields.io/nuget/v/YuckQi.Data.Sql.Dapper.Oracle.svg)](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper.Oracle) | Oracle (Dapper). |
 | **YuckQi.Data.Sql.Dapper.SqlServer** | [![NuGet](https://img.shields.io/nuget/v/YuckQi.Data.Sql.Dapper.SqlServer.svg)](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper.SqlServer) | SQL Server (Dapper). |

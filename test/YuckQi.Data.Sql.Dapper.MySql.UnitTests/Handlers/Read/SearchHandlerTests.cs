@@ -1,10 +1,10 @@
 using System.Data;
-using Dapper;
 using Moq;
 using NUnit.Framework;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Sorting;
-using YuckQi.Data.Sql.Dapper.MySql.Handlers.Read;
+using YuckQi.Data.Sql.Dapper.Handlers.Read;
+using YuckQi.Data.Sql.Dapper.Schema.Attributes;
 using YuckQi.Domain.Entities.Abstract;
 using YuckQi.Domain.ValueObjects;
 using YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces;
@@ -16,7 +16,7 @@ public class SearchHandlerTests
     [Test]
     public void DefaultConstructor_CreatesInstance()
     {
-        var handler = new SearchHandler<SurLaTableEntity, Int32, IDbTransaction>();
+        var handler = new SearchHandler<SurLaTableEntity, Int32, IDbTransaction>(new SqlGenerator<SurLaTableEntity>());
 
         Assert.That(handler, Is.Not.Null);
     }
@@ -33,7 +33,7 @@ public class SearchHandlerTests
     [Test]
     public void MapperConstructor_CreatesInstance()
     {
-        var handler = new SearchHandler<SurLaTableEntity, Int32, IDbTransaction, SurLaTableEntity>(new Mock<IMapper>().Object);
+        var handler = new SearchHandler<SurLaTableEntity, Int32, IDbTransaction, SurLaTableEntity>(new SqlGenerator<SurLaTableEntity>(), new Mock<IMapper>().Object);
 
         Assert.That(handler, Is.Not.Null);
     }
@@ -50,7 +50,7 @@ public class SearchHandlerTests
     [Test]
     public void Search_WithNullScope_ThrowsArgumentNullException()
     {
-        var handler = new SearchHandler<SurLaTableEntity, Int32, IDbTransaction>();
+        var handler = new SearchHandler<SurLaTableEntity, Int32, IDbTransaction>(new SqlGenerator<SurLaTableEntity>());
         var parameters = new[] { new FilterCriteria("Name", "ABC") };
         var page = new Page(1, 10);
         var sort = new[] { new SortCriteria("Name", SortOrder.Descending) };

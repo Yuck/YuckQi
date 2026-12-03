@@ -1,9 +1,9 @@
 using System.Text.RegularExpressions;
-using Dapper;
 using NUnit.Framework;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Sorting;
 using YuckQi.Data.Sql.Dapper.Filtering.Extensions;
+using YuckQi.Data.Sql.Dapper.Schema.Attributes;
 using YuckQi.Domain.ValueObjects;
 using Annotations = System.ComponentModel.DataAnnotations.Schema;
 

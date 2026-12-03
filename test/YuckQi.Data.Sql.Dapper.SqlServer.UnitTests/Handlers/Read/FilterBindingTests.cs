@@ -1,9 +1,9 @@
-using System.Data;
 using System.Data.Common;
-using Dapper;
+using System.Data;
 using NUnit.Framework;
 using YuckQi.Data.Filtering;
-using YuckQi.Data.Sql.Dapper.SqlServer.Handlers.Read;
+using YuckQi.Data.Sql.Dapper.Handlers.Read;
+using YuckQi.Data.Sql.Dapper.Schema.Attributes;
 using YuckQi.Data.Sql.Dapper.UnitTests;
 using YuckQi.Domain.Entities.Abstract;
 
@@ -15,7 +15,7 @@ public class FilterBindingTests
     public void Get_WithDateOnlyFilter_BindsDefaultDbType()
     {
         var bound = new List<DbParameter>();
-        var handler = new RetrievalHandler<BoundEntity, Int32, IDbTransaction>();
+        var handler = new RetrievalHandler<BoundEntity, Int32, IDbTransaction>(new SqlGenerator<BoundEntity>());
         var parameters = new[] { new FilterCriteria("BornOn", new DateOnly(2024, 2, 29)) };
 
         handler.Get(parameters, MockDbFactory.CreateTransaction(boundParameters: bound));
@@ -31,7 +31,7 @@ public class FilterBindingTests
     public void Get_WithStringFilter_BindsDefaultDbType()
     {
         var bound = new List<DbParameter>();
-        var handler = new RetrievalHandler<BoundEntity, Int32, IDbTransaction>();
+        var handler = new RetrievalHandler<BoundEntity, Int32, IDbTransaction>(new SqlGenerator<BoundEntity>());
         var parameters = new[] { new FilterCriteria("Name", "\u6771\u4eac") };
 
         handler.Get(parameters, MockDbFactory.CreateTransaction(boundParameters: bound));

@@ -1,84 +1,138 @@
 using System.Data;
-using Dapper;
 using Moq;
 using NUnit.Framework;
+using YuckQi.Data.Exceptions;
+using YuckQi.Data.Sql.Dapper.Abstract.Interfaces;
+using YuckQi.Data.Sql.Dapper.Exceptions;
 using YuckQi.Data.Sql.Dapper.Handlers.Write;
-using YuckQi.Domain.Entities.Abstract;
+using YuckQi.Data.Sql.Dapper.Schema;
+using YuckQi.Data.Sql.Dapper.UnitTests.Fakes;
+using YuckQi.Data.Sql.Dapper.UnitTests.Models;
 using YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces;
 
 namespace YuckQi.Data.Sql.Dapper.UnitTests.Handlers.Write;
 
 public class PhysicalDeletionHandlerTests
 {
-    [Test]
-    public void DefaultConstructor_CreatesInstance()
-    {
-        var handler = new PhysicalDeletionHandler<SurLaTableEntity, Int32, IDbTransaction>();
+    private const String DeleteCommand = "delete command";
 
-        Assert.That(handler, Is.Not.Null);
+    private static readonly IReadOnlyDictionary<Type, DbType> DbTypeMap = new Dictionary<Type, DbType> { { typeof(Guid), DbType.Guid } };
+
+    [Test]
+    public void Delete_SendsGeneratedDeleteCommandWithKeyOnly()
+    {
+        var connection = new RecordingDbConnection();
+
+        CreateHandler().Delete(OrderMapping.CreateOrder(), connection.BeginRecordingTransaction());
+
+        var command = connection.Commands.Single();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(command.CommandText, Is.EqualTo(DeleteCommand));
+            Assert.That(command.ParameterNames, Is.EqualTo(new[] { "Id" }));
+            Assert.That(command.ValueOf("Id"), Is.EqualTo(OrderMapping.OrderId));
+            Assert.That(command.Parameter("Id").DbType, Is.EqualTo(DbType.Guid));
+        });
     }
 
     [Test]
-    public void MapperConstructor_CreatesInstance()
+    public void Delete_SendsCommandInScopeTransactionAndReturnsEntity()
     {
-        var handler = new PhysicalDeletionHandler<SurLaTableEntity, Int32, IDbTransaction, SurLaTableEntity>(new Mock<IMapper>().Object);
+        var connection = new RecordingDbConnection();
+        var transaction = connection.BeginRecordingTransaction();
+        var order = OrderMapping.CreateOrder();
 
-        Assert.That(handler, Is.Not.Null);
+        var result = CreateHandler().Delete(order, transaction);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(connection.Commands.Single().Transaction, Is.SameAs(transaction));
+            Assert.That(result, Is.SameAs(order));
+        });
+    }
+
+    [Test]
+    public async Task DeleteAsync_PassesCancellationToken()
+    {
+        using var source = new CancellationTokenSource();
+        var connection = new RecordingDbConnection();
+
+        await CreateHandler().Delete(OrderMapping.CreateOrder(), connection.BeginRecordingTransaction(), source.Token);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(connection.Commands.Single().CommandText, Is.EqualTo(DeleteCommand));
+            Assert.That(connection.Commands.Single().ValueOf("Id"), Is.EqualTo(OrderMapping.OrderId));
+            Assert.That(connection.Commands.Single().CancellationToken, Is.EqualTo(source.Token));
+        });
+    }
+
+    [Test]
+    public void Delete_WhenNoRowIsDeleted_ThrowsPhysicalDeletionException()
+    {
+        var connection = new RecordingDbConnection { RowsAffected = 0 };
+
+        Assert.Throws<PhysicalDeletionException<Order, OrderKey>>(() => CreateHandler().Delete(OrderMapping.CreateOrder(), connection.BeginRecordingTransaction()));
+    }
+
+    [Test]
+    public async Task DeleteAsync_WhenNoRowIsDeleted_ThrowsPhysicalDeletionException()
+    {
+        var connection = new RecordingDbConnection { RowsAffected = 0 };
+
+        await Assert.ThrowsAsync<PhysicalDeletionException<Order, OrderKey>>(() => CreateHandler().Delete(OrderMapping.CreateOrder(), connection.BeginRecordingTransaction(), CancellationToken.None));
+    }
+
+    [Test]
+    public void Delete_WhenMappingReturnsNull_ThrowsRecordMappingException()
+    {
+        var connection = new RecordingDbConnection();
+        var handler = CreateHandler(OrderMapping.CreateNullMapper());
+
+        var exception = Assert.Throws<RecordMappingException<Order, OrderRecord>>(() => handler.Delete(OrderMapping.CreateOrder(), connection.BeginRecordingTransaction()));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(exception?.Message, Does.Contain("delete Order").And.Contain(nameof(OrderRecord)).And.Contain("returned null"));
+            Assert.That(connection.Commands, Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task DeleteAsync_WhenMappingReturnsNull_ThrowsRecordMappingException()
+    {
+        var connection = new RecordingDbConnection();
+        var handler = CreateHandler(OrderMapping.CreateNullMapper());
+
+        var exception = await Assert.ThrowsAsync<RecordMappingException<Order, OrderRecord>>(() => handler.Delete(OrderMapping.CreateOrder(), connection.BeginRecordingTransaction(), CancellationToken.None));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(exception?.Message, Does.Contain("delete Order").And.Contain(nameof(OrderRecord)).And.Contain("returned null"));
+            Assert.That(connection.Commands, Is.Empty);
+        });
     }
 
     [Test]
     public void Delete_WithNullScope_ThrowsArgumentNullException()
     {
-        var handler = new PhysicalDeletionHandler<SurLaTableEntity, Int32, IDbTransaction>();
-        var entity = new SurLaTableEntity { Identifier = 1, Name = "ABC" };
-
-        Assert.Throws<ArgumentNullException>(() => handler.Delete(entity, null));
+        Assert.Throws<ArgumentNullException>(() => CreateHandler().Delete(OrderMapping.CreateOrder(), null));
     }
 
     [Test]
     public async Task DeleteAsync_WithNullScope_ThrowsArgumentNullException()
     {
-        var handler = new PhysicalDeletionHandler<SurLaTableEntity, Int32, IDbTransaction>();
-        var entity = new SurLaTableEntity { Identifier = 1, Name = "ABC" };
-
-        await Assert.ThrowsAsync<ArgumentNullException>(() => handler.Delete(entity, null, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => CreateHandler().Delete(OrderMapping.CreateOrder(), null, CancellationToken.None));
     }
 
-    [Test]
-    public void Delete_WithMockScope_ReturnsEntity()
+    private static PhysicalDeletionHandler<Order, OrderKey, IDbTransaction, OrderRecord> CreateHandler(IMapper? mapper = null)
     {
-        var handler = new PhysicalDeletionHandler<SurLaTableEntity, Int32, IDbTransaction>();
-        var entity = new SurLaTableEntity { Identifier = 1, Name = "ABC" };
-        var transaction = CreateMockTransaction();
+        var generator = new Mock<ISqlGenerator>();
 
-        var result = handler.Delete(entity, transaction);
+        generator.Setup(t => t.GenerateDeleteCommand()).Returns(DeleteCommand);
+        generator.Setup(t => t.ParameterNaming).Returns(ParameterNaming.PropertyName);
 
-        Assert.That(result, Is.EqualTo(entity));
-    }
-
-    [Test]
-    public async Task DeleteAsync_WithMockScope_ReturnsEntity()
-    {
-        var handler = new PhysicalDeletionHandler<SurLaTableEntity, Int32, IDbTransaction>();
-        var entity = new SurLaTableEntity { Identifier = 1, Name = "ABC" };
-        var transaction = CreateMockTransaction();
-
-        var result = await handler.Delete(entity, transaction, CancellationToken.None);
-
-        Assert.That(result, Is.EqualTo(entity));
-    }
-
-    private static IDbTransaction CreateMockTransaction()
-    {
-        return MockDbFactory.CreateTransaction();
-    }
-
-    [Table("SurLaTable")]
-    public record SurLaTableEntity : DomainEntityBase<Int32>
-    {
-        [Key]
-        public Int32 Id { get => Identifier; set => Identifier = value; }
-
-        public String Name { get; set; } = String.Empty;
+        return new PhysicalDeletionHandler<Order, OrderKey, IDbTransaction, OrderRecord>(generator.Object, DbTypeMap, mapper ?? OrderMapping.CreateMapper());
     }
 }
