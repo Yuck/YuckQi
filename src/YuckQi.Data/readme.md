@@ -37,11 +37,14 @@ Anything else throws instead of becoming an empty filter: `null` throws `Argumen
 
 `Get` and `GetList` with an empty filter collection throw `ArgumentException`; call `GetList(scope)` to get every entity. `Search` still accepts an empty `FilterCriteria` collection and pages through every entity.
 
+`Get` with filter parameters returns the one matching entity, or `null` when none match. Every built-in provider throws `InvalidOperationException` when more than one entity matches; use `GetList` when several can match.
+
 Upgrading to 10.5.0:
 
 - `FilterOperation.Unknown = 0` is new, and `NotEqual` is now `8` (it was `0`). A `FilterCriteria` deserialized or bound without an operation used to mean `NotEqual`; it is now rejected. Operations stored or sent as numbers must use the new value for `NotEqual`; other values are unchanged.
 - `ToFilterCollection` and the `Object parameters` overloads throw for `null`, scalar values, non-filter collections and objects with no readable properties, where they used to produce no filters and run an unfiltered query.
 - `Get` with an empty filter collection throws instead of returning the first entity, and `GetList` with one throws instead of returning every entity; use `GetList(scope)` for that.
+- `Get` with filter parameters throws `InvalidOperationException` in every built-in provider when more than one entity matches. Entity Framework and RavenDB used to return the first match.
 - Empty dictionaries and other `Object` parameters that produce no filters throw in `Get`, `GetList` and `Search`.
 - Dictionaries are now read as field name/value pairs instead of filtering on `Comparer`, `Count`, `Keys` and `Values`.
 - `Create` throws `CreationException` when the provider returns `default(TIdentifier)` (such as `0` or `Guid.Empty`), not only `null`. The provider's result is not assigned to the entity's `Identifier` when this happens; an identifier set before the provider call, including one assigned by `IdentifierFactory`, stays. See the [YuckQi.Domain](https://www.nuget.org/packages/YuckQi.Domain) readme for how unset identifiers are defined. Providers undo their write where they can before the exception is raised; each provider readme says how.

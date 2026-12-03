@@ -9,7 +9,7 @@ Provides concrete handler implementations that operate over an `IAsyncDocumentSe
 - **`CreationHandler`** &ndash; stores documents in RavenDB
 - **`RevisionHandler`** &ndash; updates existing documents
 - **`PhysicalDeletionHandler`** &ndash; deletes documents
-- **`RetrievalHandler`** &ndash; retrieves documents by identifier or filter criteria
+- **`RetrievalHandler`** &ndash; retrieves documents by identifier or filter criteria. `Get` with filter criteria uses `SingleOrDefaultAsync` and throws `InvalidOperationException` when more than one document matches
 - **`SearchHandler`** &ndash; paginated document search
 - **`UnitOfWork`** &ndash; unit of work backed by `IAsyncDocumentSession`; `SaveChanges()` / `SaveChanges(CancellationToken)` flush all pending session changes to the server using RavenDB's session-level unit of work (not a database transaction in the relational sense)
 - **`DatabaseAttribute`** / **`CollectionAttribute`** &ndash; attributes for specifying database and collection names on document types (optional; RavenDB infers collection from type by default)
@@ -25,6 +25,7 @@ Document types should expose a string `Id` property for RavenDB document identit
 Upgrading to 10.5.0:
 
 - A value-type `Identifier` left at its default (`0`, `Guid.Empty`) no longer becomes the document id (`"0"`, `"00000000-0000-0000-0000-000000000000"`). Every unset create used to target that same document.
+- `Get` with filter criteria now throws `InvalidOperationException` when more than one document matches, as the other providers do. It used to return the first match; use `GetList` when several documents can match.
 
 ## Dependencies
 

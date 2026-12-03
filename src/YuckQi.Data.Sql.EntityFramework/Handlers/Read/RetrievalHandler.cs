@@ -36,7 +36,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapp
         ArgumentNullException.ThrowIfNull(scope);
 
         var predicate = parameters.ToPredicate<TRecord>();
-        var record = scope.Set<TRecord>().AsQueryable().Where(predicate).FirstOrDefault();
+        var record = scope.Set<TRecord>().AsQueryable().Where(predicate).SingleOrDefault();
         var entity = MapToEntity(record);
 
         return entity;
@@ -47,7 +47,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapp
         ArgumentNullException.ThrowIfNull(scope);
 
         var predicate = parameters.ToPredicate<TRecord>();
-        var record = await scope.Set<TRecord>().AsQueryable().Where(predicate).FirstOrDefaultAsync(cancellationToken);
+        var record = await scope.Set<TRecord>().AsQueryable().Where(predicate).SingleOrDefaultAsync(cancellationToken);
         var entity = MapToEntity(record);
 
         return entity;
