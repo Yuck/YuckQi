@@ -9,7 +9,7 @@ namespace YuckQi.Data.MemDb;
 public class UnitOfWork<TScope> : IUnitOfWork<TScope> where TScope : new()
 {
     private readonly IReadOnlyDictionary<Type, IDictionary> _entities;
-    private readonly Object _lock = new();
+    private readonly Lock _lock = new();
     private Dictionary<Type, IStagedEntities>? _staged = [];
 
     public TScope Scope { get; }

@@ -225,6 +225,331 @@ public class UnitOfWorkTests
     }
 
     [Test]
+    public void Constructor_DoesNotStartSession()
+    {
+        var client = new Mock<IMongoClient>();
+
+        _ = new UnitOfWork(client.Object);
+
+        client.Verify(t => t.StartSession(It.IsAny<ClientSessionOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Test]
+    public void Scope_ByDefault_StartsTransaction()
+    {
+        var session = new Mock<IClientSessionHandle>();
+        var client = new Mock<IMongoClient>();
+
+        client.Setup(t => t.StartSession(It.IsAny<ClientSessionOptions>(), CancellationToken.None)).Returns(session.Object);
+
+        var uow = new UnitOfWork(client.Object);
+
+        _ = uow.Scope;
+        _ = uow.Scope;
+
+        session.Verify(t => t.StartTransaction(It.IsAny<TransactionOptions>()), Times.Once);
+        client.Verify(t => t.StartSession(It.IsAny<ClientSessionOptions>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Test]
+    public void Scope_ByDefault_StartsTransactionWithPrimaryReadPreference()
+    {
+        var session = new Mock<IClientSessionHandle>();
+        var client = new Mock<IMongoClient>();
+
+        client.Setup(t => t.StartSession(It.IsAny<ClientSessionOptions>(), CancellationToken.None)).Returns(session.Object);
+
+        var uow = new UnitOfWork(client.Object);
+
+        _ = uow.Scope;
+
+        session.Verify(t => t.StartTransaction(It.Is<TransactionOptions>(o => ReadPreference.Primary.Equals(o.ReadPreference))), Times.Once);
+    }
+
+    [Test]
+    public void Scope_WithDefaultTransactionOptionsWithoutReadPreference_KeepsThemAndUsesPrimary()
+    {
+        var options = new ClientSessionOptions { DefaultTransactionOptions = new TransactionOptions(writeConcern: WriteConcern.WMajority) };
+        var session = new Mock<IClientSessionHandle>();
+        var client = new Mock<IMongoClient>();
+
+        client.Setup(t => t.StartSession(options, CancellationToken.None)).Returns(session.Object);
+
+        var uow = new UnitOfWork(client.Object, options);
+
+        _ = uow.Scope;
+
+        session.Verify(t => t.StartTransaction(It.Is<TransactionOptions>(o => ReadPreference.Primary.Equals(o.ReadPreference) && WriteConcern.WMajority.Equals(o.WriteConcern))), Times.Once);
+    }
+
+    [Test]
+    public void Scope_WithDefaultTransactionReadPreference_UsesIt()
+    {
+        var transaction = new TransactionOptions(readPreference: ReadPreference.Nearest);
+        var options = new ClientSessionOptions { DefaultTransactionOptions = transaction };
+        var session = new Mock<IClientSessionHandle>();
+        var client = new Mock<IMongoClient>();
+
+        client.Setup(t => t.StartSession(options, CancellationToken.None)).Returns(session.Object);
+
+        var uow = new UnitOfWork(client.Object, options);
+
+        _ = uow.Scope;
+
+        session.Verify(t => t.StartTransaction(transaction), Times.Once);
+    }
+
+    [Test]
+    public void Scope_WhenNotTransactional_DoesNotStartTransaction()
+    {
+        var session = new Mock<IClientSessionHandle>();
+        var client = new Mock<IMongoClient>();
+
+        client.Setup(t => t.StartSession(It.IsAny<ClientSessionOptions>(), CancellationToken.None)).Returns(session.Object);
+
+        var uow = new UnitOfWork(client.Object, transactional: false);
+
+        _ = uow.Scope;
+
+        session.Verify(t => t.StartTransaction(It.IsAny<TransactionOptions>()), Times.Never);
+    }
+
+    [Test]
+    public void Scope_WhenStartTransactionThrows_DisposesSession()
+    {
+        var session = new Mock<IClientSessionHandle>();
+        var client = new Mock<IMongoClient>();
+
+        session.Setup(t => t.StartTransaction(It.IsAny<TransactionOptions>())).Throws(new NotSupportedException());
+        client.Setup(t => t.StartSession(It.IsAny<ClientSessionOptions>(), CancellationToken.None)).Returns(session.Object);
+
+        var uow = new UnitOfWork(client.Object);
+
+        Assert.Throws<NotSupportedException>(() => _ = uow.Scope);
+        session.Verify(t => t.Dispose(), Times.Once);
+    }
+
+    [Test]
+    public void Dispose_WithoutScope_DoesNotStartSession()
+    {
+        var client = new Mock<IMongoClient>();
+        var uow = new UnitOfWork(client.Object);
+
+        uow.Dispose();
+
+        client.Verify(t => t.StartSession(It.IsAny<ClientSessionOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Test]
+    public void Dispose_WhenAbortThrows_StillDisposesSession()
+    {
+        var session = new Mock<IClientSessionHandle>();
+        var client = new Mock<IMongoClient>();
+
+        session.Setup(t => t.IsInTransaction).Returns(true);
+        session.Setup(t => t.AbortTransaction(It.IsAny<CancellationToken>())).Throws(new InvalidOperationException());
+        client.Setup(t => t.StartSession(It.IsAny<ClientSessionOptions>(), CancellationToken.None)).Returns(session.Object);
+
+        var uow = new UnitOfWork(client.Object);
+
+        _ = uow.Scope;
+
+        Assert.Throws<InvalidOperationException>(() => uow.Dispose());
+        session.Verify(t => t.Dispose(), Times.Once);
+    }
+
+    [Test]
+    public void SaveChanges_WithoutScope_DoesNotStartSession()
+    {
+        var client = new Mock<IMongoClient>();
+        var uow = new UnitOfWork(client.Object);
+
+        uow.SaveChanges();
+
+        client.Verify(t => t.StartSession(It.IsAny<ClientSessionOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Test]
+    public void SaveChanges_Repeated_DisposesEverySession()
+    {
+        var sessions = new[] { new Mock<IClientSessionHandle>(), new Mock<IClientSessionHandle>(), new Mock<IClientSessionHandle>() };
+        var client = new Mock<IMongoClient>();
+
+        foreach (var session in sessions)
+            session.Setup(t => t.IsInTransaction).Returns(true);
+
+        client.SetupSequence(t => t.StartSession(It.IsAny<ClientSessionOptions>(), CancellationToken.None))
+              .Returns(sessions[0].Object)
+              .Returns(sessions[1].Object)
+              .Returns(sessions[2].Object);
+
+        var uow = new UnitOfWork(client.Object);
+
+        foreach (var session in sessions)
+        {
+            Assert.That(uow.Scope, Is.SameAs(session.Object));
+
+            uow.SaveChanges();
+        }
+
+        foreach (var session in sessions)
+        {
+            session.Verify(t => t.CommitTransaction(It.IsAny<CancellationToken>()), Times.Once);
+            session.Verify(t => t.Dispose(), Times.Once);
+        }
+    }
+
+    [Test]
+    public void SaveChanges_WhenCommitThrows_DisposesSessionAndStartsNewSessionOnNextScope()
+    {
+        var session1 = new Mock<IClientSessionHandle>();
+        var session2 = new Mock<IClientSessionHandle>();
+        var client = new Mock<IMongoClient>();
+
+        session1.Setup(t => t.IsInTransaction).Returns(true);
+        session1.Setup(t => t.CommitTransaction(It.IsAny<CancellationToken>())).Throws(new InvalidOperationException());
+        client.SetupSequence(t => t.StartSession(It.IsAny<ClientSessionOptions>(), CancellationToken.None))
+              .Returns(session1.Object)
+              .Returns(session2.Object);
+
+        var uow = new UnitOfWork(client.Object);
+
+        _ = uow.Scope;
+
+        Assert.Throws<InvalidOperationException>(() => uow.SaveChanges());
+        session1.Verify(t => t.Dispose(), Times.Once);
+        Assert.That(uow.Scope, Is.SameAs(session2.Object));
+    }
+
+    [Test]
+    public async Task SaveChanges_WithCancellationToken_DisposesSessionOnlyAfterCommitCompletes()
+    {
+        var commit = new TaskCompletionSource();
+        var session1 = new Mock<IClientSessionHandle>();
+        var session2 = new Mock<IClientSessionHandle>();
+        var client = new Mock<IMongoClient>();
+
+        session1.Setup(t => t.IsInTransaction).Returns(true);
+        session1.Setup(t => t.CommitTransactionAsync(It.IsAny<CancellationToken>())).Returns(commit.Task);
+        client.SetupSequence(t => t.StartSession(It.IsAny<ClientSessionOptions>(), CancellationToken.None))
+              .Returns(session1.Object)
+              .Returns(session2.Object);
+
+        var uow = new UnitOfWork(client.Object);
+
+        _ = uow.Scope;
+
+        var saving = uow.SaveChanges(CancellationToken.None);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(saving.IsCompleted, Is.False);
+            Assert.That(uow.Scope, Is.SameAs(session1.Object));
+        }
+
+        session1.Verify(t => t.Dispose(), Times.Never);
+
+        commit.SetResult();
+        await saving;
+
+        session1.Verify(t => t.Dispose(), Times.Once);
+        Assert.That(uow.Scope, Is.SameAs(session2.Object));
+    }
+
+    [Test]
+    public async Task Dispose_WhileCommitInFlight_LeavesSessionToCommit()
+    {
+        var commit = new TaskCompletionSource();
+        var session = new Mock<IClientSessionHandle>();
+        var client = new Mock<IMongoClient>();
+
+        session.Setup(t => t.IsInTransaction).Returns(true);
+        session.Setup(t => t.CommitTransactionAsync(It.IsAny<CancellationToken>())).Returns(commit.Task);
+        client.Setup(t => t.StartSession(It.IsAny<ClientSessionOptions>(), CancellationToken.None)).Returns(session.Object);
+
+        var uow = new UnitOfWork(client.Object);
+
+        _ = uow.Scope;
+
+        var saving = uow.SaveChanges(CancellationToken.None);
+
+        uow.Dispose();
+
+        session.Verify(t => t.AbortTransaction(It.IsAny<CancellationToken>()), Times.Never);
+        session.Verify(t => t.Dispose(), Times.Never);
+        Assert.Throws<InvalidOperationException>(() => _ = uow.Scope);
+
+        commit.SetResult();
+        await saving;
+
+        session.Verify(t => t.Dispose(), Times.Once);
+    }
+
+    [Test]
+    public async Task SaveChanges_WhileCommitInFlight_ThrowsInvalidOperationException()
+    {
+        var commit = new TaskCompletionSource();
+        var session = new Mock<IClientSessionHandle>();
+        var client = new Mock<IMongoClient>();
+
+        session.Setup(t => t.IsInTransaction).Returns(true);
+        session.Setup(t => t.CommitTransactionAsync(It.IsAny<CancellationToken>())).Returns(commit.Task);
+        client.Setup(t => t.StartSession(It.IsAny<ClientSessionOptions>(), CancellationToken.None)).Returns(session.Object);
+
+        var uow = new UnitOfWork(client.Object);
+
+        _ = uow.Scope;
+
+        var saving = uow.SaveChanges(CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => uow.SaveChanges(CancellationToken.None));
+        Assert.Throws<InvalidOperationException>(() => uow.SaveChanges());
+
+        commit.SetResult();
+        await saving;
+
+        session.Verify(t => t.CommitTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
+        session.Verify(t => t.Dispose(), Times.Once);
+    }
+
+    [Test]
+    public async Task SaveChanges_AfterCommitCompletes_CanSaveAgain()
+    {
+        var session1 = new Mock<IClientSessionHandle>();
+        var session2 = new Mock<IClientSessionHandle>();
+        var client = new Mock<IMongoClient>();
+
+        session1.Setup(t => t.IsInTransaction).Returns(true);
+        session2.Setup(t => t.IsInTransaction).Returns(true);
+        session1.Setup(t => t.CommitTransactionAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        session2.Setup(t => t.CommitTransactionAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        client.SetupSequence(t => t.StartSession(It.IsAny<ClientSessionOptions>(), CancellationToken.None))
+              .Returns(session1.Object)
+              .Returns(session2.Object);
+
+        var uow = new UnitOfWork(client.Object);
+
+        _ = uow.Scope;
+        await uow.SaveChanges(CancellationToken.None);
+        _ = uow.Scope;
+        await uow.SaveChanges(CancellationToken.None);
+
+        session2.Verify(t => t.CommitTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
+        session2.Verify(t => t.Dispose(), Times.Once);
+    }
+
+    [Test]
+    public async Task SaveChanges_WithCancellationToken_AfterDispose_ThrowsInvalidOperationException()
+    {
+        var client = new Mock<IMongoClient>();
+        var uow = new UnitOfWork(client.Object);
+
+        uow.Dispose();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => uow.SaveChanges(CancellationToken.None));
+    }
+
+    [Test]
     public void Constructor_WithOptions_PassesOptionsToStartSession()
     {
         var options = new ClientSessionOptions();
