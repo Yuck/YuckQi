@@ -4,15 +4,32 @@ An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) f
 
 ## Key Types
 
-- **`UnitOfWork<TContext>`** &ndash; implements `IUnitOfWork<TContext>` for a `DbContext`; `SaveChanges()` / `SaveChanges(CancellationToken)` persist all tracked changes in the underlying `DbContext` (transaction semantics are those of the configured EF Core provider)
-- **`CreationHandler`** &ndash; inserts entities via `DbSet.Add`; like Dapper, does not call `SaveChanges` (caller commits via `UnitOfWork.SaveChanges()`). For database-generated keys (e.g. identity), use `CreationOptions.IdentifierFactory` so an identifier is returned; otherwise the key is only set after `SaveChanges`.
-- **`RevisionHandler`** &ndash; updates entities via `DbSet.Update`
-- **`PhysicalDeletionHandler`** &ndash; deletes entities via `DbSet.Remove`
+- **`UnitOfWork<TContext>`** &ndash; implements `IUnitOfWork<TContext>` for a `DbContext`; `SaveChanges()` / `SaveChanges(CancellationToken)` persist all tracked changes in the underlying `DbContext` (transaction semantics are those of the configured EF Core provider). `Dispose` disposes the context only when the unit of work owns it: pass `ownsContext: true` for a context you created for it, such as `new UnitOfWork<TContext>(factory.CreateDbContext(), ownsContext: true)`; `new UnitOfWork<TContext>(context)` borrows it. A context injected from a DI scope is left for the scope to dispose.
+- **`CreationHandler`** &ndash; inserts entities via `DbSet.Add`; like Dapper, does not call `SaveChanges` (caller commits via `UnitOfWork.SaveChanges()`). See [Identifiers on create](#identifiers-on-create).
+- **`RevisionHandler`** &ndash; finds the stored record by the mapped record's primary key and copies the mapped values onto it, so only properties that changed are written. See [Revising and deleting](#revising-and-deleting).
+- **`PhysicalDeletionHandler`** &ndash; finds the stored record by the mapped record's primary key and removes it via `DbSet.Remove`
 - **`RetrievalHandler`** &ndash; retrieval by identifier or filter criteria using `DbSet.Find` and LINQ. `Get` with filter criteria uses `SingleOrDefault` and throws `InvalidOperationException` when more than one record matches
 - **`SearchHandler`** &ndash; paginated search with filtering and sorting via LINQ. A search with no sort criteria orders by the entity's primary key so pages don't repeat or skip rows; keyless entity types page in an undefined order
 - **`FilterCriteriaExtensions`** &ndash; builds `Expression<Func<T, Boolean>>` predicates from `FilterCriteria` for use with `IQueryable`; `FilterOperation.Contains` maps to `String.Contains` (case sensitivity follows the EF provider/collation)
 
+## Identifiers on create
+
+- When the entity's identifier is already set (by the caller or `CreationOptions.IdentifierFactory`), `Create` returns it.
+- Otherwise `Create` reads the record's key after `Add`. A key EF generates on the client (such as a `Guid`) is returned as is. A key the database generates (identity, sequence) only has an EF temporary value until `SaveChanges`: `Create` returns that temporary value, and the entity's `Identifier` is replaced with the real key when the context next saves successfully. Treat identifiers of such entities as valid only after save. For these keys the identifier type must be the key's type or have a public constructor that takes it; otherwise `Create` throws `NotSupportedException`, so a conversion never fails after the rows are committed. Revising such an entity before the save keeps the key temporary.
+- The key value is converted to the identifier type: numeric keys are converted (such as `Int64` to `Int32`), and a value-object identifier is built through a public constructor that takes the key value (such as `record struct OrderKey(Guid Value)`). A key that cannot be converted throws `InvalidOperationException`.
+- Records with a composite primary key need the identifier set before `Create`; reading a composite key back throws `NotSupportedException`.
+
 When the key read back after `Add` is unset (`null`, or `0` / `Guid.Empty` for value types unless `CreationOptions` is created with `allowDefaultIdentifier: true`), `CreationHandler` detaches the record before throwing `CreationException`, so a later `SaveChanges` does not insert it.
+
+## Revising and deleting
+
+`Revise` and `Delete` look the record up by the primary key of the mapped record: first in the change tracker, then in the database through `DbSet.Find`. A missing record raises `RevisionException` / `PhysicalDeletionException`. Records read through `RetrievalHandler` or `SearchHandler` stay tracked, so `Get` &rarr; modify &rarr; `Revise` (or `Delete`) works whether or not the entity is mapped to a separate record type.
+
+`Revise` copies the mapped values onto the tracked record with `PropertyValues.SetValues`, including owned references, so `SaveChanges` writes only the columns that differ. When the record was read in the same context, they are compared with the values read; otherwise with the values loaded by `Find`. Other navigations (collections, related entities) are not changed.
+
+Concurrency tokens are honoured. The token value on the revised or deleted entity is taken as the value the caller read: it becomes the original value in the `WHERE` clause, whether or not the record was read in the same context, so a store-generated token such as `rowversion` detects changes made since the caller's read. Conflicts surface as `DbUpdateConcurrencyException` from `SaveChanges`. Because the entity's token is the expected value, an application-managed token must not be changed on the entity before `Revise`; set its new value in the database or in a `SavingChanges` handler instead. Shadow-property tokens cannot be read from the entity: they are checked against the value read in the same context, and not checked at all when `Find` loads the record.
+
+Revising a batch with `Revise(IEnumerable<TDomainEntity>, ...)` loads every untracked record in one query when the record has a single-column key, instead of one `Find` per entity.
 
 Upgrading to 10.5.0:
 
@@ -21,6 +38,16 @@ Upgrading to 10.5.0:
 - Sorts on dotted paths such as `Address.City` now work for owned types and reference navigations; they used to throw `ArgumentException`.
 - `Get` with filter criteria now throws `InvalidOperationException` when more than one record matches, as the other providers do. It used to return the first match in an undefined order; use `GetList` when several records can match.
 - A search with no sort criteria now orders by the primary key. It used to page with a constant ordering, so rows could repeat or be skipped between pages.
+- `UnitOfWork.Dispose` no longer disposes a context passed to the constructor. Use `new UnitOfWork<TContext>(context, true)` for the old behaviour. A context from a DI scope used to be disposed and then threw `ObjectDisposedException` when used again in the same request.
+- `Create` with a database-generated key now copies the real key onto the entity after `SaveChanges`. A mapped entity used to keep the temporary key. Such keys need an identifier of the key's type or one with a constructor that takes it; other combinations throw `NotSupportedException` (they used to throw `InvalidCastException`).
+- Keys that are not database-generated are converted to the identifier type instead of cast, so `Int64` keys with `Int32` identifiers and value-object identifiers work.
+- `Create` now returns the entity's identifier when it is already set, instead of reading back the record's key.
+- `Create` throws `NotSupportedException` when the identifier is unset and the record has a composite primary key. It used to read the first key column only.
+- `Revise` and `Delete` now raise `RevisionException` / `PhysicalDeletionException` when no record has the key. They used to report success, and the missing row surfaced as `DbUpdateConcurrencyException` from `SaveChanges`.
+- `Revise` and `Delete` no longer throw when the record is already tracked, such as after `Get` with a mapped record type.
+- `Revise` writes only changed columns instead of every column, and no longer attaches related entities reachable from the record. Owned references are still revised.
+- `Revise` and `Delete` look the record up in the database when it is not tracked, which costs a query (one query per batch for `Revise` of several entities).
+- The concurrency token on the revised entity is now always the expected value, also after `Get` in the same context. Changing an application-managed token on the entity before `Revise` now causes `DbUpdateConcurrencyException`.
 
 ## Dependencies
 
