@@ -6,14 +6,42 @@ namespace YuckQi.Data.Sql.EntityFramework.UnitTests;
 
 internal class TestDbContext(DbContextOptions<TestDbContext> options) : DbContext(options)
 {
+    public DbSet<CounterRecord> Counters => Set<CounterRecord>();
+
+    public DbSet<CustomerRecord> Customers => Set<CustomerRecord>();
+
+    public DbSet<LedgerRecord> Ledgers => Set<LedgerRecord>();
+
     public DbSet<ManualKeyRecord> ManualKey => Set<ManualKeyRecord>();
 
     public DbSet<PersonRecord> People => Set<PersonRecord>();
 
     public DbSet<SurLaTableRecord> SurLaTable => Set<SurLaTableRecord>();
 
+    public DbSet<TagRecord> Tags => Set<TagRecord>();
+
+    public DbSet<TicketRecord> Tickets => Set<TicketRecord>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<CounterRecord>(t =>
+        {
+            t.HasKey(u => u.Id);
+            t.Ignore(u => u.Identifier);
+        });
+        modelBuilder.Entity<CustomerRecord>(t =>
+        {
+            t.HasKey(u => u.Id);
+            t.Property(u => u.Id).HasValueGenerator<TemporaryKeyGenerator>();
+            t.Property(u => u.Version).IsConcurrencyToken();
+            t.OwnsOne(u => u.Address);
+        });
+        modelBuilder.Entity<LedgerRecord>(t =>
+        {
+            t.HasKey(u => u.Id);
+            t.Property(u => u.Id).HasValueGenerator<TemporaryKeyGenerator>();
+            t.Ignore(u => u.Identifier);
+        });
         modelBuilder.Entity<ManualKeyRecord>(t =>
         {
             t.HasKey(u => u.Id);
@@ -30,6 +58,13 @@ internal class TestDbContext(DbContextOptions<TestDbContext> options) : DbContex
         {
             t.HasKey(u => u.Id);
             t.Property(u => u.Name).IsRequired();
+        });
+        modelBuilder.Entity<TagRecord>(t => t.HasKey(u => u.Id));
+        modelBuilder.Entity<TicketRecord>(t =>
+        {
+            t.HasKey(u => u.Id);
+            t.Property(u => u.Id).HasValueGenerator<TemporaryKeyGenerator>();
+            t.Ignore(u => u.Identifier);
         });
     }
 }

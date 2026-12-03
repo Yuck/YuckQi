@@ -48,11 +48,23 @@ public class UnitOfWorkTests
     }
 
     [Test]
-    public void Dispose_DisposesContext()
+    public void Dispose_WithBorrowedContext_LeavesContextUsable()
     {
-        var options = new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase("UnitOfWork_Dispose").Options;
-        var context = new TestDbContext(options);
+        var options = new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase("UnitOfWork_Dispose_Borrowed").Options;
+        using var context = new TestDbContext(options);
         var uow = new UnitOfWork<TestDbContext>(context);
+
+        uow.Dispose();
+
+        Assert.DoesNotThrow(() => _ = context.Set<SurLaTableRecord>().Count());
+    }
+
+    [Test]
+    public void Dispose_WithOwnedContext_DisposesContext()
+    {
+        var options = new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase("UnitOfWork_Dispose_Owned").Options;
+        var context = new TestDbContext(options);
+        var uow = new UnitOfWork<TestDbContext>(context, true);
 
         uow.Dispose();
 

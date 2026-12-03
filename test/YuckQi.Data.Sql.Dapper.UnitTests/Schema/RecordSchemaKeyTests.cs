@@ -12,9 +12,12 @@ public class RecordSchemaKeyTests
     [Test]
     public void Default_IsSharedPerRecordType()
     {
+        var first = RecordSchema<OrderRecord>.Default;
+        var second = RecordSchema<OrderRecord>.Default;
+
         Assert.Multiple(() =>
         {
-            Assert.That(RecordSchema<OrderRecord>.Default, Is.SameAs(RecordSchema<OrderRecord>.Default));
+            Assert.That(first, Is.SameAs(second));
             Assert.That(RecordSchema<OrderRecord>.Default.TableName, Is.EqualTo("orders"));
             Assert.That(RecordSchema<GuidEntity>.Default.TableName, Is.EqualTo(nameof(GuidEntity)));
         });
