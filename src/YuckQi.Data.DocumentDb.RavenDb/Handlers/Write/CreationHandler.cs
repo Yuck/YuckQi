@@ -1,5 +1,6 @@
 using Raven.Client.Documents.Session;
 using YuckQi.Data.DocumentDb.RavenDb.Extensions;
+using YuckQi.Data.Exceptions;
 using YuckQi.Data.Handlers.Write.Abstract;
 using YuckQi.Data.Handlers.Write.Options;
 using YuckQi.Domain.Aspects.Abstract.Interfaces;
@@ -16,13 +17,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var list = entities.Select(PreProcess).ToList();
-        var documents = MapToDataCollection(list) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entities to {typeof(TDocument).Name} documents.");
-
-        foreach (var document in documents)
-            scope.StoreAsync(document, CancellationToken.None).GetAwaiter().GetResult();
-
-        return list;
+        return Task.Run(() => Create(entities, scope, CancellationToken.None)).GetAwaiter().GetResult();
     }
 
     public override async Task<IEnumerable<TDomainEntity>> Create(IEnumerable<TDomainEntity> entities, TScope? scope, CancellationToken cancellationToken)
@@ -30,10 +25,41 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
         ArgumentNullException.ThrowIfNull(scope);
 
         var list = entities.Select(PreProcess).ToList();
-        var documents = MapToDataCollection(list) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entities to {typeof(TDocument).Name} documents.");
+        var documents = MapToDocuments(list);
+        var ids = new HashSet<String>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var document in documents)
-            await scope.StoreAsync(document, cancellationToken);
+            ThrowIfTracked(document, scope);
+
+        foreach (var entity in list)
+        {
+            if (! IsIdentifierSet(entity.Identifier))
+                continue;
+
+            var id = entity.Identifier.ToDocumentId();
+            if (! ids.Add(id))
+                throw new CreationException<TDomainEntity>(new InvalidOperationException($"Document id '{id}' occurs more than once in the batch."));
+
+            await ThrowIfExists(id, scope, cancellationToken);
+        }
+
+        var identifiers = new List<TIdentifier>();
+
+        try
+        {
+            for (var i = 0; i < list.Count; i++)
+                identifiers.Add(await Store(list[i], documents[i], scope, cancellationToken));
+        }
+        catch
+        {
+            foreach (var document in documents.Take(identifiers.Count + 1))
+                Evict(document, scope);
+
+            throw;
+        }
+
+        for (var i = 0; i < list.Count; i++)
+            list[i].Identifier = identifiers[i];
 
         return list;
     }
@@ -42,10 +68,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var task = DoCreate(entity, scope, CancellationToken.None);
-        var result = task.GetAwaiter().GetResult();
-
-        return result;
+        return Task.Run(() => DoCreate(entity, scope, CancellationToken.None)).GetAwaiter().GetResult();
     }
 
     protected override async Task<TIdentifier?> DoCreate(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
@@ -54,17 +77,97 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
 
         var document = MapToData(entity) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entity to {typeof(TDocument).Name} document.");
 
+        ThrowIfTracked(document, scope);
+
         if (IsIdentifierSet(entity.Identifier))
+            await ThrowIfExists(entity.Identifier.ToDocumentId(), scope, cancellationToken);
+
+        try
+        {
+            return await Store(entity, document, scope, cancellationToken);
+        }
+        catch
+        {
+            Evict(document, scope);
+
+            throw;
+        }
+    }
+
+    private static void Evict(TDocument document, IAsyncDocumentSession scope)
+    {
+        if (document is not null)
+            scope.Advanced.Evict(document);
+    }
+
+    private IReadOnlyList<TDocument> MapToDocuments(IReadOnlyCollection<TDomainEntity> entities)
+    {
+        var documents = MapToDataCollection(entities)?.ToList();
+        if (documents is null || documents.Count != entities.Count || documents.Any(t => t is null))
+            throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entities to {typeof(TDocument).Name} documents.");
+
+        return documents;
+    }
+
+    private static TIdentifier? ReadIdentifier(TDocument document)
+    {
+        try
+        {
+            return document.GetIdentifier<TDocument, TIdentifier>();
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw new CreationException<TDomainEntity>(exception);
+        }
+    }
+
+    private async Task<TIdentifier> Store(TDomainEntity entity, TDocument document, IAsyncDocumentSession scope, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+
+        if (IsIdentifierSet(entity.Identifier))
+        {
             document.SetDocumentId(entity.Identifier);
 
-        await scope.StoreAsync(document, cancellationToken);
+            await StoreOrThrow(() => scope.StoreAsync(document, String.Empty, entity.Identifier.ToDocumentId(), cancellationToken));
 
-        var identifier = document.GetIdentifier<TDocument, TIdentifier>();
+            return entity.Identifier;
+        }
+
+        await StoreOrThrow(() => scope.StoreAsync(document, cancellationToken));
+
+        var identifier = ReadIdentifier(document);
         if (IsIdentifierSet(identifier))
             return identifier;
 
-        scope.Advanced.Evict(document);
+        throw new CreationException<TDomainEntity>();
+    }
 
-        return default;
+    private static async Task StoreOrThrow(Func<Task> store)
+    {
+        try
+        {
+            await store();
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw new CreationException<TDomainEntity>(exception);
+        }
+    }
+
+    private static async Task ThrowIfExists(String id, IAsyncDocumentSession scope, CancellationToken cancellationToken)
+    {
+        if (await scope.Advanced.ExistsAsync(id, cancellationToken))
+            throw new CreationException<TDomainEntity>(new InvalidOperationException($"A document with id '{id}' already exists."));
+    }
+
+    private static void ThrowIfTracked(TDocument document, IAsyncDocumentSession scope)
+    {
+        if (document is null)
+            return;
+
+        var id = scope.Advanced.GetDocumentId(document);
+        if (id is not null)
+            throw new CreationException<TDomainEntity>(new InvalidOperationException($"The {typeof(TDocument).Name} document is already tracked by the session as '{id}'."));
     }
 }

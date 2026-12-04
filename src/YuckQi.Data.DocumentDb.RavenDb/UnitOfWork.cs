@@ -22,7 +22,7 @@ public class UnitOfWork(IDocumentStore store, String? database = null) : IUnitOf
 
     public void SaveChanges()
     {
-        SaveChanges(CancellationToken.None).GetAwaiter().GetResult();
+        Task.Run(() => SaveChanges(CancellationToken.None)).GetAwaiter().GetResult();
     }
 
     public Task SaveChanges(CancellationToken cancellationToken)

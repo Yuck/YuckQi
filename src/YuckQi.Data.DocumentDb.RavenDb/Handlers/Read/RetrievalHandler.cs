@@ -15,10 +15,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var task = DoGet(identifier, scope, CancellationToken.None);
-        var result = task.GetAwaiter().GetResult();
-
-        return result;
+        return Task.Run(() => DoGet(identifier, scope, CancellationToken.None)).GetAwaiter().GetResult();
     }
 
     protected override async Task<TDomainEntity?> DoGet(TIdentifier identifier, TScope? scope, CancellationToken cancellationToken)
@@ -36,10 +33,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var task = DoGet(parameters, scope, CancellationToken.None);
-        var result = task.GetAwaiter().GetResult();
-
-        return result;
+        return Task.Run(() => DoGet(parameters, scope, CancellationToken.None)).GetAwaiter().GetResult();
     }
 
     protected override async Task<TDomainEntity?> DoGet(IReadOnlyCollection<FilterCriteria> parameters, TScope? scope, CancellationToken cancellationToken)
@@ -57,10 +51,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var task = DoGetList(parameters, scope, CancellationToken.None);
-        var result = task.GetAwaiter().GetResult();
-
-        return result;
+        return Task.Run(() => DoGetList(parameters, scope, CancellationToken.None)).GetAwaiter().GetResult();
     }
 
     protected override async Task<IReadOnlyCollection<TDomainEntity>> DoGetList(IReadOnlyCollection<FilterCriteria>? parameters, TScope? scope, CancellationToken cancellationToken)

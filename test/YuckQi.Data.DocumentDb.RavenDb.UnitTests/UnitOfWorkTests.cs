@@ -108,6 +108,21 @@ public class UnitOfWorkTests
     }
 
     [Test]
+    public void SaveChanges_UnderBlockedSynchronizationContext_DoesNotDeadlock()
+    {
+        var session = new Mock<IAsyncDocumentSession>();
+        var store = new Mock<IDocumentStore>();
+        var context = new BlockedSynchronizationContext();
+
+        session.Setup(t => t.SaveChangesAsync(It.IsAny<CancellationToken>())).Returns(() => SaveChangesAfterDelay());
+        store.Setup(t => t.OpenAsyncSession()).Returns(session.Object);
+
+        var uow = new UnitOfWork(store.Object);
+
+        Assert.That(context.Run(uow.SaveChanges), Is.True);
+    }
+
+    [Test]
     public async Task SaveChanges_WithCancellationToken_CallsSaveChangesAsync()
     {
         var session = new Mock<IAsyncDocumentSession>();
@@ -123,5 +138,10 @@ public class UnitOfWorkTests
         await uow.SaveChanges(CancellationToken.None);
 
         session.Verify(t => t.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private static async Task SaveChangesAfterDelay()
+    {
+        await Task.Delay(20);
     }
 }
