@@ -14,19 +14,22 @@ public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TDocume
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var task = DoDelete(entity, scope, CancellationToken.None);
-        var result = task.GetAwaiter().GetResult();
-
-        return result;
+        return Task.Run(() => DoDelete(entity, scope, CancellationToken.None)).GetAwaiter().GetResult();
     }
 
     protected override async Task<Boolean> DoDelete(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        cancellationToken.ThrowIfCancellationRequested();
+        var id = entity.Identifier.ToDocumentId();
+        if (! await scope.Advanced.ExistsAsync(id, cancellationToken))
+            return false;
 
-        scope.Delete(entity.Identifier.ToDocumentId());
+        var tracked = scope.Advanced.IsLoaded(id) ? await scope.LoadAsync<Object>(id, cancellationToken) : null;
+        if (tracked is not null)
+            scope.Delete(tracked);
+        else
+            scope.Delete(id);
 
         return true;
     }

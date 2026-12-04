@@ -18,10 +18,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var task = DoCount(parameters, scope, CancellationToken.None);
-        var result = task.GetAwaiter().GetResult();
-
-        return result;
+        return Task.Run(() => DoCount(parameters, scope, CancellationToken.None)).GetAwaiter().GetResult();
     }
 
     protected override async Task<Int32> DoCount(IReadOnlyCollection<FilterCriteria> parameters, TScope? scope, CancellationToken cancellationToken)
@@ -38,10 +35,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var task = DoSearch(parameters, page, sort, scope, CancellationToken.None);
-        var result = task.GetAwaiter().GetResult();
-
-        return result;
+        return Task.Run(() => DoSearch(parameters, page, sort, scope, CancellationToken.None)).GetAwaiter().GetResult();
     }
 
     protected override async Task<IReadOnlyCollection<TDomainEntity>> DoSearch(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope, CancellationToken cancellationToken)

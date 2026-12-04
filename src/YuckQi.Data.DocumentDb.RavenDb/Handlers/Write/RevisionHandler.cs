@@ -1,5 +1,7 @@
+using Raven.Client;
 using Raven.Client.Documents.Session;
 using YuckQi.Data.DocumentDb.RavenDb.Extensions;
+using YuckQi.Data.Exceptions;
 using YuckQi.Data.Handlers.Write.Abstract;
 using YuckQi.Data.Handlers.Write.Options;
 using YuckQi.Domain.Aspects.Abstract.Interfaces;
@@ -16,18 +18,7 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var list = entities.Select(PreProcess).ToList();
-        var documents = MapToDataCollection(list) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entities to {typeof(TDocument).Name} documents.");
-        var documentList = documents.ToList();
-
-        for (var i = 0; i < list.Count; i++)
-        {
-            documentList[i].SetDocumentId(list[i].Identifier);
-
-            scope.StoreAsync(documentList[i], CancellationToken.None).GetAwaiter().GetResult();
-        }
-
-        return list;
+        return Task.Run(() => Revise(entities, scope, CancellationToken.None)).GetAwaiter().GetResult();
     }
 
     public override async Task<IEnumerable<TDomainEntity>> Revise(IEnumerable<TDomainEntity> entities, TScope? scope, CancellationToken cancellationToken)
@@ -35,15 +26,34 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
         ArgumentNullException.ThrowIfNull(scope);
 
         var list = entities.Select(PreProcess).ToList();
-        var documents = MapToDataCollection(list) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entities to {typeof(TDocument).Name} documents.");
-        var documentList = documents.ToList();
+        if (list.Count == 0)
+            return list;
+
+        var documents = MapToDocuments(list);
+        var ids = list.Select(t => t.Identifier.ToDocumentId()).ToList();
+        var distinct = new HashSet<String>(StringComparer.OrdinalIgnoreCase);
+
+        for (var i = 0; i < list.Count; i++)
+            if (! distinct.Add(ids[i]))
+                throw new RevisionException<TDomainEntity, TIdentifier>(list[i].Identifier, new InvalidOperationException($"Document id '{ids[i]}' occurs more than once in the batch."));
+
+        var loaded = await scope.LoadAsync<TDocument>(distinct, cancellationToken);
+        var stored = new Dictionary<String, TDocument>(loaded, StringComparer.OrdinalIgnoreCase);
+        var targets = new List<TDocument>();
 
         for (var i = 0; i < list.Count; i++)
         {
-            documentList[i].SetDocumentId(list[i].Identifier);
+            if (! stored.TryGetValue(ids[i], out var target) || target is null)
+                throw new RevisionException<TDomainEntity, TIdentifier>(list[i].Identifier);
 
-            await scope.StoreAsync(documentList[i], cancellationToken);
+            targets.Add(target);
         }
+
+        for (var i = 0; i < list.Count; i++)
+            ThrowIfTracked(list[i], documents[i], targets[i], scope);
+
+        for (var i = 0; i < list.Count; i++)
+            await Replace(list[i], documents[i], targets[i], scope, cancellationToken);
 
         return list;
     }
@@ -52,10 +62,7 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var task = DoRevise(entity, scope, CancellationToken.None);
-        var result = task.GetAwaiter().GetResult();
-
-        return result;
+        return Task.Run(() => DoRevise(entity, scope, CancellationToken.None)).GetAwaiter().GetResult();
     }
 
     protected override async Task<Boolean> DoRevise(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
@@ -63,11 +70,58 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
         ArgumentNullException.ThrowIfNull(scope);
 
         var document = MapToData(entity) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entity to {typeof(TDocument).Name} document.");
+        var target = await scope.LoadAsync<TDocument>(entity.Identifier.ToDocumentId(), cancellationToken);
+        if (target is null)
+            return false;
+
+        await Replace(entity, document, target, scope, cancellationToken);
+
+        return true;
+    }
+
+    private IReadOnlyList<TDocument> MapToDocuments(IReadOnlyCollection<TDomainEntity> entities)
+    {
+        var documents = MapToDataCollection(entities)?.ToList();
+        if (documents is null || documents.Count != entities.Count || documents.Any(t => t is null))
+            throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entities to {typeof(TDocument).Name} documents.");
+
+        return documents;
+    }
+
+    private static async Task Replace(TDomainEntity entity, TDocument document, TDocument target, IAsyncDocumentSession scope, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(target);
+
+        if (ReferenceEquals(document, target))
+            return;
+
+        ThrowIfTracked(entity, document, target, scope);
+
+        var id = entity.Identifier.ToDocumentId();
+        var metadata = scope.Advanced.GetMetadataFor(target).ToList();
+        var changeVector = scope.Advanced.GetChangeVectorFor(target) ?? String.Empty;
 
         document.SetDocumentId(entity.Identifier);
 
-        await scope.StoreAsync(document, cancellationToken);
+        scope.Advanced.Evict(target);
 
-        return true;
+        await scope.StoreAsync(document, changeVector, id, cancellationToken);
+
+        var replaced = scope.Advanced.GetMetadataFor(document);
+
+        foreach (var (key, value) in metadata)
+            if (key == Constants.Documents.Metadata.Collection || ! replaced.ContainsKey(key))
+                replaced[key] = value;
+    }
+
+    private static void ThrowIfTracked(TDomainEntity entity, TDocument document, TDocument target, IAsyncDocumentSession scope)
+    {
+        if (document is null || ReferenceEquals(document, target))
+            return;
+
+        var tracked = scope.Advanced.GetDocumentId(document);
+        if (tracked is not null)
+            throw new RevisionException<TDomainEntity, TIdentifier>(entity.Identifier, new InvalidOperationException($"The {typeof(TDocument).Name} document to store is already tracked by the session as '{tracked}'."));
     }
 }

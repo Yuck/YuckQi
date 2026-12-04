@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Reflection;
 using YuckQi.Data.DocumentDb.RavenDb.Attributes;
 
@@ -28,19 +29,12 @@ public static class DocumentModelExtensions
             return default;
 
         var property = GetIdentifierPropertyInfo(typeof(TDocument)) ?? throw new InvalidOperationException($"{typeof(TDocument).Name} identifier property could not be determined.");
-        var value = property.GetValue(document);
-        if (value is TIdentifier identifier)
+        if (property.GetValue(document) is not String id)
+            return default;
+        if (id is TIdentifier identifier)
             return identifier;
 
-        throw new InvalidOperationException($"{typeof(TDocument).Name} identifier type {property.PropertyType.Name} does not match declared type {typeof(TIdentifier).Name}.");
-    }
-
-    public static String ToDocumentId<TIdentifier>(this TIdentifier? identifier) where TIdentifier : IEquatable<TIdentifier>
-    {
-        if (identifier is null)
-            throw new ArgumentNullException(nameof(identifier));
-
-        return identifier.ToString() ?? throw new InvalidOperationException("Identifier string representation cannot be null.");
+        return ToIdentifier<TIdentifier>(id);
     }
 
     public static void SetDocumentId<TDocument, TIdentifier>(this TDocument document, TIdentifier? identifier) where TIdentifier : IEquatable<TIdentifier>
@@ -53,6 +47,16 @@ public static class DocumentModelExtensions
         var property = GetIdentifierPropertyInfo(typeof(TDocument)) ?? throw new InvalidOperationException($"{typeof(TDocument).Name} identifier property could not be determined.");
 
         property.SetValue(document, identifier.ToDocumentId());
+    }
+
+    public static String ToDocumentId<TIdentifier>(this TIdentifier? identifier) where TIdentifier : IEquatable<TIdentifier>
+    {
+        if (identifier is null)
+            throw new ArgumentNullException(nameof(identifier));
+        if (identifier is String id)
+            return id;
+
+        return TypeDescriptor.GetConverter(typeof(TIdentifier)).ConvertToInvariantString(identifier) ?? throw new InvalidOperationException("Identifier string representation cannot be null.");
     }
 
     private static CollectionAttribute? GetCollectionAttribute(MemberInfo type)
@@ -76,9 +80,28 @@ public static class DocumentModelExtensions
     private static PropertyInfo IdentifierPropertyInfoValueFactory(Type type)
     {
         var property = type.GetProperty(DefaultIdPropertyName, BindingFlags.Public | BindingFlags.Instance);
-        if (property is not null)
-            return property;
+        if (property is null)
+            throw new InvalidOperationException($"Type '{type.Name}' does not have an identifier property. Define a property named '{DefaultIdPropertyName}'.");
+        if (property.PropertyType != typeof(String))
+            throw new InvalidOperationException($"Type '{type.Name}' identifier property '{DefaultIdPropertyName}' is {property.PropertyType.Name}. RavenDB document ids are strings, so it must be String.");
 
-        throw new InvalidOperationException($"Type '{type.Name}' does not have an identifier property. Define a property named '{DefaultIdPropertyName}'.");
+        return property;
+    }
+
+    private static TIdentifier ToIdentifier<TIdentifier>(String id)
+    {
+        var converter = TypeDescriptor.GetConverter(typeof(TIdentifier));
+
+        try
+        {
+            if (converter.CanConvertFrom(typeof(String)) && converter.ConvertFromInvariantString(id) is TIdentifier identifier)
+                return identifier;
+        }
+        catch (Exception exception) when (exception is ArgumentException or FormatException or NotSupportedException or OverflowException)
+        {
+            throw new InvalidOperationException($"Document id '{id}' cannot be converted to {typeof(TIdentifier).Name}.", exception);
+        }
+
+        throw new InvalidOperationException($"Document id '{id}' cannot be converted to {typeof(TIdentifier).Name}.");
     }
 }
