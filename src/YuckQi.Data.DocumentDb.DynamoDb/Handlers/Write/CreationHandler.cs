@@ -1,4 +1,5 @@
 using Amazon.DynamoDBv2.DataModel;
+using YuckQi.Data.Exceptions;
 using YuckQi.Data.Handlers.Write.Abstract;
 using YuckQi.Data.Handlers.Write.Options;
 using YuckQi.Domain.Aspects.Abstract.Interfaces;
@@ -15,17 +16,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var list = entities.Select(PreProcess).ToList();
-        var table = scope.GetTargetTable<TDocument>();
-        var batch = table.CreateBatchWrite();
-        var documents = list.Select(MapToData);
-
-        foreach (var document in documents)
-            batch.AddDocumentToPut(scope.ToDocument(document));
-
-        Task.Run(async () => await batch.ExecuteAsync()).GetAwaiter().GetResult();
-
-        return list;
+        return Task.Run(() => Create(entities, scope, CancellationToken.None)).GetAwaiter().GetResult();
     }
 
     public override async Task<IEnumerable<TDomainEntity>> Create(IEnumerable<TDomainEntity> entities, TScope? scope, CancellationToken cancellationToken)
@@ -33,14 +24,21 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
         ArgumentNullException.ThrowIfNull(scope);
 
         var list = entities.Select(PreProcess).ToList();
-        var table = scope.GetTargetTable<TDocument>();
-        var batch = table.CreateBatchWrite();
-        var documents = list.Select(MapToData);
+        if (list.Count == 0)
+            return list;
 
-        foreach (var document in documents)
-            batch.AddDocumentToPut(scope.ToDocument(document));
+        foreach (var entity in list)
+            ThrowIfIdentifierUnset(entity);
 
-        await batch.ExecuteAsync(cancellationToken);
+        var documents = list.Select(MapToDocument).ToList();
+        var write = new TableWrite<TDocument>(scope);
+        var repeated = write.FindRepeatedKey(documents);
+        if (repeated is not null)
+            throw new CreationException<TDomainEntity>(new InvalidOperationException($"The key of the item with identifier '{list[repeated.Value].Identifier}' occurs more than once in the batch."));
+
+        var existing = await write.Create(documents, cancellationToken);
+        if (existing is not null)
+            throw new CreationException<TDomainEntity>(new InvalidOperationException($"An item with the key of identifier '{list[existing.Value].Identifier}' already exists."));
 
         return list;
     }
@@ -49,24 +47,31 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var task = Task.Run(async () => await DoCreate(entity, scope, CancellationToken.None));
-        var result = task.GetAwaiter().GetResult();
-
-        return result;
+        return Task.Run(() => DoCreate(entity, scope, CancellationToken.None)).GetAwaiter().GetResult();
     }
 
     protected override async Task<TIdentifier?> DoCreate(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        if (! IsIdentifierSet(entity.Identifier))
-            throw new InvalidOperationException("Entity identifier must be set.");
+        ThrowIfIdentifierUnset(entity);
 
-        var document = MapToData(entity) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entity to {typeof(TDocument).Name} document.");
-        var table = scope.GetTargetTable<TDocument>();
-
-        await table.PutItemAsync(scope.ToDocument(document), cancellationToken);
+        var document = MapToDocument(entity);
+        var write = new TableWrite<TDocument>(scope);
+        if (! await write.Create(document, cancellationToken))
+            throw new CreationException<TDomainEntity>(new InvalidOperationException($"An item with the key of identifier '{entity.Identifier}' already exists."));
 
         return entity.Identifier;
+    }
+
+    private TDocument MapToDocument(TDomainEntity entity)
+    {
+        return MapToData(entity) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entity to {typeof(TDocument).Name} document.");
+    }
+
+    private void ThrowIfIdentifierUnset(TDomainEntity entity)
+    {
+        if (! IsIdentifierSet(entity.Identifier))
+            throw new InvalidOperationException("Entity identifier must be set.");
     }
 }

@@ -6,15 +6,17 @@ An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) f
 
 Provides concrete handler implementations that operate over an `IDynamoDBContext` scope:
 
-- **`CreationHandler`** &ndash; creates documents in DynamoDB
-- **`RevisionHandler`** &ndash; updates existing documents
-- **`PhysicalDeletionHandler`** &ndash; deletes documents
+- **`CreationHandler`** &ndash; creates items that do not exist yet; see [Writing](#writing)
+- **`RevisionHandler`** &ndash; replaces existing items; see [Writing](#writing)
+- **`PhysicalDeletionHandler`** &ndash; deletes existing items; see [Writing](#writing)
 - **`RetrievalHandler`** &ndash; retrieves documents by identifier or filter criteria
 - **`SearchHandler`** &ndash; paged, sorted document search
-- **`UnitOfWork`** &ndash; unit of work backed by `IDynamoDBContext`; DynamoDB operations are persisted immediately by `IDynamoDBContext`, and `SaveChanges()` / `SaveChanges(CancellationToken)` are no-ops (no transaction aggregation)
+- **`UnitOfWork`** &ndash; unit of work backed by `IDynamoDBContext`; DynamoDB operations are persisted immediately by `IDynamoDBContext`, and `SaveChanges()` / `SaveChanges(CancellationToken)` are no-ops (no transaction aggregation). `Dispose` disposes the context only when the unit of work owns it: pass `ownsContext: true` for a context you created for it, such as `new UnitOfWork(new DynamoDBContextBuilder().WithDynamoDBClient(() => client).Build(), ownsContext: true)`; `new UnitOfWork(context)` borrows it, so a context shared as a singleton is left for its owner to dispose. `Scope` is `null` after `Dispose` either way
 - **`FilterCriteriaExtensions`** / **`FilterOperationExtensions`** &ndash; translate `FilterCriteria` into legacy `QueryFilter` / `ScanFilter` conditions for your own requests; the handlers do not use them. Values are converted with `DynamoDBEntryConversion.V1`, the conversion a default `DynamoDBContext` stores items with (numbers stay `N`, booleans become `N` `1` / `0`); pass the context's conversion to the overload that takes a `DynamoDBEntryConversion` when it is configured otherwise (for example `V2`, which stores booleans as `BOOL`). A value with no conversion throws `NotSupportedException`. `ToScanFilter` supports every operation, and `ToQueryFilter` uses `QueryOperator` for `Equal`, `GreaterThan`, `GreaterThanOrEqual`, `LessThan`, `LessThanOrEqual` and `ScanOperator` for `NotEqual`, `In` and `Contains`. `Equal` / `NotEqual` with `null` become `NULL` / `NOT_NULL`, which match a missing / present attribute: `DynamoDBContext` leaves null properties out of the item, but an attribute written elsewhere with the `NULL` type counts as present. `In` needs a non-empty collection. A legacy filter holds one condition per attribute, so two filters on the same field throw `ArgumentException`.
 
 All handlers provide overloads with an explicit `TDocument` type parameter for domain-to-document mapping.
+
+The synchronous overloads run the asynchronous DynamoDB calls on the thread pool and block the calling thread until they finish, because the AWS SDK has no synchronous `ITable` API on .NET Core. They do not deadlock under a `SynchronizationContext` (UI threads, legacy ASP.NET), but prefer the asynchronous overloads where you can.
 
 ## Reads
 
@@ -31,9 +33,34 @@ A filtered `Get` stops reading after a second match and throws `InvalidOperation
 
 DynamoDB cannot sort or skip by page number on the server, so `Search` reads every matching item, sorts by the `SortCriteria` (property names of the document type) and pages in memory; the total comes from the same read. Keep searches narrow (ideally pinned to a hash key) on large tables.
 
-## Creation
+## Writing
 
-DynamoDB does not generate keys, so a single-entity `Create` throws `InvalidOperationException` before writing when `Identifier` is unset: `null`, or the default value for value-type identifiers (`0`, `Guid.Empty`) unless `CreationOptions` is created with `allowDefaultIdentifier: true`. Set the identifier yourself or pass an `IdentifierFactory` in `CreationOptions`.
+DynamoDB does not generate keys, so `Create` throws `InvalidOperationException` before writing when an entity's `Identifier` is unset: `null`, or the default value for value-type identifiers (`0`, `Guid.Empty`) unless `CreationOptions` is created with `allowDefaultIdentifier: true`. Set the identifier yourself or pass an `IdentifierFactory` in `CreationOptions`.
+
+Every write is conditional on the table's hash key, which identifies the item together with the range key on tables that have one:
+
+- `Create` puts the item with `attribute_not_exists(<hash key>)`, so an existing item is never overwritten: `CreationException` is thrown, with an `InvalidOperationException` naming the identifier as its inner exception.
+- `Revise` puts the item with `attribute_exists(<hash key>)` and throws `RevisionException` when the item does not exist, instead of creating it.
+- `Delete` deletes the item with `attribute_exists(<hash key>)` and throws `PhysicalDeletionException` when the item does not exist.
+- Other failures, such as throttling, are thrown as the AWS SDK raises them.
+
+The batch `Create` and `Revise` overloads apply `CreationOptions` and `RevisionOptions` to every entity like the single-entity overloads, then write the items in `TransactWriteItems` requests of up to 100 items, each item with the same condition as a single write:
+
+- Before writing, they throw `InvalidOperationException` when a mapped document is `null` (and, for `Create`, when an identifier is unset), and `CreationException` / `RevisionException` when two entities have the same key, since a transaction cannot write one item twice. Nothing is written in those cases, and an empty batch makes no request.
+- Each request is all or nothing. When an item's condition fails, nothing of that request is written and `CreationException` / `RevisionException` is thrown for the entity whose condition failed.
+- A batch of more than 100 entities is written as one transaction per 100 entities, in order. When one fails, the items of the transactions before it stay written.
+- A transaction cancelled for another reason, such as `TransactionConflict` with a concurrent transaction on the same item, throws the SDK's `TransactionCanceledException`.
+- A transaction costs twice the write capacity of a plain write, is limited to 4 MB in total, and is authorized with `dynamodb:PutItem` on the table for each item.
+
+### Versions
+
+A document property marked `[DynamoDBVersion]` (a nullable numeric property, as `DynamoDBContext` requires) turns on optimistic concurrency, compatible with `DynamoDBContext.SaveAsync`:
+
+- `Create` stores version `0` when the property is `null`, and the given version otherwise.
+- `Revise` requires the stored version to equal the document's, or the stored item to have no version when the document's is `null`, and stores the next version (`0` after `null`). A changed version throws `RevisionException`, so a revision based on a stale read no longer overwrites a newer one.
+- `Delete` requires the stored version to equal the document's when the document has one. A document without a version is deleted by key alone.
+- The new version is set on the document after the write succeeds. When the document type is the entity type, that is the caller's entity. With a separate document type the entity keeps its old version, so read it again, or set the version yourself, before revising it again.
+- A version that would not fit the property's type throws `OverflowException` before writing, and a `[DynamoDBVersion]` property that is not numeric throws `InvalidOperationException`.
 
 ## Upgrading
 
@@ -49,6 +76,13 @@ Upgrading to 10.5.1:
 - `ToScanFilter` sends typed values instead of strings, converted as a default `DynamoDBContext` stores them (or with the conversion passed to the new overload), so numeric and boolean attributes match and numbers are formatted with the invariant culture. `In` sends each value of the collection (a scalar value throws `ArgumentException`), and `null` checks for a missing or present attribute instead of sending an invalid value.
 - `ToComparisonOperator` maps `Contains` to `CONTAINS`. `FilterOperationExtensions.ToScanOperator` and the `ToQueryFilter` / `ToScanFilter` overloads that take a `DynamoDBEntryConversion` are new.
 - `ToQueryFilter` and `ToScanFilter` throw `ArgumentException` for two filters on the same field instead of keeping only the last one.
+- `Create` now throws `CreationException` when an item with the same key exists. It used to overwrite the stored item.
+- `Revise` now throws `RevisionException` when the item does not exist. It used to create it.
+- `Delete` now throws `PhysicalDeletionException` when the item does not exist. It used to report success.
+- The batch `Create` and `Revise` overloads write with conditional `TransactWriteItems` requests of up to 100 items instead of `BatchWriteItem`. They cost twice the write capacity, each request is all or nothing, and an IAM policy that only grants `dynamodb:BatchWriteItem` now needs `dynamodb:PutItem`. A batch `Create` checks that every identifier is set, like the single-entity `Create`.
+- A batch with two entities of the same key now throws `CreationException` / `RevisionException` before writing, and a `null` mapped document throws `InvalidOperationException` instead of `NullReferenceException`.
+- `[DynamoDBVersion]` properties are now honoured: `Revise` and `Delete` check the stored version and `Create` and `Revise` write the next one. They used to be written as given, so concurrent revisions overwrote each other.
+- `UnitOfWork.Dispose` no longer disposes a context passed to the constructor. Use `new UnitOfWork(context, true)` for the old behaviour. A context shared as a singleton used to be disposed with the first unit of work.
 
 Upgrading to 10.5.0:
 

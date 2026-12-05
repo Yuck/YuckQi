@@ -13,21 +13,16 @@ public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TDocume
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var task = Task.Run(async () => await DoDelete(entity, scope, CancellationToken.None));
-        var result = task.GetAwaiter().GetResult();
-
-        return result;
+        return Task.Run(() => DoDelete(entity, scope, CancellationToken.None)).GetAwaiter().GetResult();
     }
 
-    protected override async Task<Boolean> DoDelete(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
+    protected override Task<Boolean> DoDelete(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
 
         var document = MapToData(entity) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entity to {typeof(TDocument).Name} document.");
-        var table = scope.GetTargetTable<TDocument>();
+        var write = new TableWrite<TDocument>(scope);
 
-        await table.DeleteItemAsync(scope.ToDocument(document), cancellationToken);
-
-        return true;
+        return write.Delete(document, cancellationToken);
     }
 }
