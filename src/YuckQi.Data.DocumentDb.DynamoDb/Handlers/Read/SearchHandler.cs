@@ -1,10 +1,10 @@
 using Amazon.DynamoDBv2.DataModel;
-using YuckQi.Data.DocumentDb.DynamoDb.Filtering.Extensions;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Handlers.Read.Abstract;
 using YuckQi.Data.Sorting;
 using YuckQi.Domain.Entities.Abstract.Interfaces;
 using YuckQi.Domain.ValueObjects.Abstract.Interfaces;
+using YuckQi.Domain.ValueObjects.Extensions;
 using YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces;
 
 namespace YuckQi.Data.DocumentDb.DynamoDb.Handlers.Read;
@@ -13,6 +13,8 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope> : SearchHandler<T
 
 public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMapper? mapper = null) : SearchHandlerBase<TDomainEntity, TIdentifier, TScope?, TDocument>(mapper) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IDynamoDBContext?
 {
+    private PendingCount? _pending;
+
     protected override Int32 DoCount(IReadOnlyCollection<FilterCriteria> parameters, TScope? scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
@@ -27,12 +29,13 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var table = scope.GetTargetTable<TDocument>();
-        var filter = parameters.ToScanFilter();
-        var search = table.Scan(filter);
-        var count = search.Count;
+        var pending = Interlocked.Exchange(ref _pending, null);
+        if (pending is not null && pending.IsFor(parameters))
+            return Task.FromResult(pending.Count);
 
-        return Task.FromResult(count);
+        var search = new TableSearch(scope.GetTargetTable<TDocument>(), typeof(TDocument), parameters);
+
+        return search.Count(cancellationToken);
     }
 
     protected override IReadOnlyCollection<TDomainEntity> DoSearch(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope)
@@ -45,8 +48,18 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
         return result;
     }
 
-    protected override Task<IReadOnlyCollection<TDomainEntity>> DoSearch(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope, CancellationToken cancellationToken)
+    protected override async Task<IReadOnlyCollection<TDomainEntity>> DoSearch(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope, CancellationToken cancellationToken)
     {
-        throw new NotImplementedException();
+        ArgumentNullException.ThrowIfNull(scope);
+
+        var search = new TableSearch(scope.GetTargetTable<TDocument>(), typeof(TDocument), parameters);
+        var documents = await search.GetDocuments(cancellationToken);
+        var sorted = scope.FromDocuments<TDocument>(documents).AsQueryable().OrderBy(sort);
+        var paged = sorted.Skip(page.GetOffset()).Take(page.PageSize).ToList();
+        var entities = MapToEntityCollection(paged);
+
+        Volatile.Write(ref _pending, new PendingCount(parameters, documents.Count));
+
+        return entities;
     }
 }

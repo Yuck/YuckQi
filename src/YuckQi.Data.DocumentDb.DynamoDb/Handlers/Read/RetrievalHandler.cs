@@ -1,6 +1,5 @@
 using Amazon.DynamoDBv2.DataModel;
 using Amazon.DynamoDBv2.DocumentModel;
-using YuckQi.Data.DocumentDb.DynamoDb.Filtering.Extensions;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Handlers.Read.Abstract;
 using YuckQi.Domain.Entities.Abstract.Interfaces;
@@ -32,6 +31,9 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Fun
         var result = rangeKey is not null
                          ? await table.GetItemAsync(hashKey, rangeKey, cancellationToken)
                          : await table.GetItemAsync(hashKey, cancellationToken);
+        if (result is null)
+            return default;
+
         var document = scope.FromDocument<TDocument>(result);
         var entity = MapToEntity(document);
 
@@ -52,11 +54,9 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Fun
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var table = scope.GetTargetTable<TDocument>();
-        var filter = parameters.ToQueryFilter();
-        var search = table.Query(filter) as Search;
-        var documents = await GetDocuments(scope, search, cancellationToken);
-        var document = documents.SingleOrDefault();
+        var search = new TableSearch(scope.GetTargetTable<TDocument>(), typeof(TDocument), parameters);
+        var documents = await search.GetDocuments(2, cancellationToken);
+        var document = scope.FromDocuments<TDocument>(documents).SingleOrDefault();
         var entity = MapToEntity(document);
 
         return entity;
@@ -76,26 +76,10 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Fun
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var table = scope.GetTargetTable<TDocument>();
-        var filter = parameters?.ToQueryFilter();
-        var search = table.Query(filter) as Search;
-        var documents = await GetDocuments(scope, search, cancellationToken);
-        var entities = MapToEntityCollection(documents);
+        var search = new TableSearch(scope.GetTargetTable<TDocument>(), typeof(TDocument), parameters);
+        var documents = await search.GetDocuments(cancellationToken);
+        var entities = MapToEntityCollection(scope.FromDocuments<TDocument>(documents));
 
         return entities;
-    }
-
-    private static async Task<IEnumerable<TDocument>> GetDocuments(TScope? scope, Search? search, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(scope);
-        ArgumentNullException.ThrowIfNull(search);
-
-        var documents = new List<Document>();
-
-        while (! search.IsDone)
-            documents.AddRange(await search.GetNextSetAsync(cancellationToken));
-        documents.AddRange(await search.GetRemainingAsync(cancellationToken));
-
-        return scope.FromDocuments<TDocument>(documents);
     }
 }
