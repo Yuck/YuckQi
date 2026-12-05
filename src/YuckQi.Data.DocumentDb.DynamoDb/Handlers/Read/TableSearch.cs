@@ -13,14 +13,17 @@ internal sealed class TableSearch
     private const Int32 InOperandLimit = 100;
     private const String KeyPrefix = "k";
 
+    private readonly DynamoDBEntryConversion _conversion;
     private readonly IReadOnlyList<(FilterCriteria Criterion, IReadOnlyList<String> Path)> _filters;
     private readonly ITable _table;
 
-    public TableSearch(ITable table, Type documentType, IReadOnlyCollection<FilterCriteria>? parameters)
+    public TableSearch(ITable table, Type documentType, IReadOnlyCollection<FilterCriteria>? parameters, DynamoDBEntryConversion conversion)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(documentType);
+        ArgumentNullException.ThrowIfNull(conversion);
 
+        _conversion = conversion;
         _table = table;
         _filters = (parameters ?? []).Select(t => (ToMaterialized(t), ResolvePath(documentType, t.FieldName))).ToList();
     }
@@ -173,7 +176,7 @@ internal sealed class TableSearch
         return path;
     }
 
-    private static String ToComparison(FilterCriteria criterion, String path, String placeholder, Expression expression)
+    private String ToComparison(FilterCriteria criterion, String path, String placeholder, Expression expression)
     {
         var value = AddValue(expression, placeholder, ToEntry(criterion.FieldName, criterion.Value));
 
@@ -190,7 +193,7 @@ internal sealed class TableSearch
         };
     }
 
-    private static String ToCondition(FilterCriteria criterion, IReadOnlyList<String> attributePath, String placeholder, Expression expression)
+    private String ToCondition(FilterCriteria criterion, IReadOnlyList<String> attributePath, String placeholder, Expression expression)
     {
         var path = ToPath(attributePath, placeholder, expression);
 
@@ -203,7 +206,7 @@ internal sealed class TableSearch
         return ToComparison(criterion, path, placeholder, expression);
     }
 
-    private static DynamoDBEntry ToEntry(String fieldName, Object? value)
+    private DynamoDBEntry ToEntry(String fieldName, Object? value)
     {
         if (value is null)
             return DynamoDBNull.Null;
@@ -213,7 +216,7 @@ internal sealed class TableSearch
 
         try
         {
-            return DynamoDBEntryConversion.V2.ConvertToEntry(value.GetType(), value);
+            return _conversion.ConvertToEntry(value.GetType(), value);
         }
         catch (InvalidOperationException exception)
         {
@@ -221,7 +224,7 @@ internal sealed class TableSearch
         }
     }
 
-    private static Expression? ToExpression(IEnumerable<(FilterCriteria Criterion, IReadOnlyList<String> Path)> filters, String prefix)
+    private Expression? ToExpression(IEnumerable<(FilterCriteria Criterion, IReadOnlyList<String> Path)> filters, String prefix)
     {
         var expression = new Expression();
         var conditions = new List<String>();
@@ -237,7 +240,7 @@ internal sealed class TableSearch
         return expression;
     }
 
-    private static String ToInCondition(FilterCriteria criterion, String path, String placeholder, Expression expression)
+    private String ToInCondition(FilterCriteria criterion, String path, String placeholder, Expression expression)
     {
         if (criterion.Value is not IReadOnlyCollection<Object?> values)
             throw new ArgumentException($"The filter on '{criterion.FieldName}' uses {nameof(FilterOperation.In)} and needs a collection of values.", nameof(criterion));

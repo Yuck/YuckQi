@@ -1,3 +1,4 @@
+using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.DataModel;
 using Amazon.DynamoDBv2.DocumentModel;
 using YuckQi.Data.Filtering;
@@ -7,10 +8,12 @@ using YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces;
 
 namespace YuckQi.Data.DocumentDb.DynamoDb.Handlers.Read;
 
-public class RetrievalHandler<TDomainEntity, TIdentifier, TScope>(Func<TIdentifier, Primitive> hashKeyValueFactory, Func<TIdentifier, Primitive>? rangeKeyValueFactory = null) : RetrievalHandler<TDomainEntity, TIdentifier, TScope?, TDomainEntity>(hashKeyValueFactory, rangeKeyValueFactory, null) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IDynamoDBContext?;
+public class RetrievalHandler<TDomainEntity, TIdentifier, TScope>(Func<TIdentifier, Primitive> hashKeyValueFactory, Func<TIdentifier, Primitive>? rangeKeyValueFactory = null, DynamoDBEntryConversion? conversion = null) : RetrievalHandler<TDomainEntity, TIdentifier, TScope?, TDomainEntity>(hashKeyValueFactory, rangeKeyValueFactory, null, conversion) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IDynamoDBContext?;
 
-public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Func<TIdentifier, Primitive> hashKeyValueFactory, Func<TIdentifier, Primitive>? rangeKeyValueFactory = null, IMapper? mapper = null) : RetrievalHandlerBase<TDomainEntity, TIdentifier, TScope?, TDocument>(mapper) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IDynamoDBContext?
+public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Func<TIdentifier, Primitive> hashKeyValueFactory, Func<TIdentifier, Primitive>? rangeKeyValueFactory = null, IMapper? mapper = null, DynamoDBEntryConversion? conversion = null) : RetrievalHandlerBase<TDomainEntity, TIdentifier, TScope?, TDocument>(mapper) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IDynamoDBContext?
 {
+    private readonly DynamoDBEntryConversion _conversion = conversion ?? DynamoDBEntryConversion.V1;
+
     protected override TDomainEntity? DoGet(TIdentifier identifier, TScope? scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
@@ -54,7 +57,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Fun
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var search = new TableSearch(scope.GetTargetTable<TDocument>(), typeof(TDocument), parameters);
+        var search = new TableSearch(scope.GetTargetTable<TDocument>(), typeof(TDocument), parameters, _conversion);
         var documents = await search.GetDocuments(2, cancellationToken);
         var document = scope.FromDocuments<TDocument>(documents).SingleOrDefault();
         var entity = MapToEntity(document);
@@ -76,7 +79,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Fun
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var search = new TableSearch(scope.GetTargetTable<TDocument>(), typeof(TDocument), parameters);
+        var search = new TableSearch(scope.GetTargetTable<TDocument>(), typeof(TDocument), parameters, _conversion);
         var documents = await search.GetDocuments(cancellationToken);
         var entities = MapToEntityCollection(scope.FromDocuments<TDocument>(documents));
 

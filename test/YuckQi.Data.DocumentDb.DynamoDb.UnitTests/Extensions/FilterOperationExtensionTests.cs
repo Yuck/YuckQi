@@ -9,6 +9,14 @@ namespace YuckQi.Data.DocumentDb.DynamoDb.UnitTests.Extensions;
 public class FilterOperationExtensionTests
 {
     [Test]
+    public void ToComparisonOperator_Contains_ReturnsCONTAINS()
+    {
+        var result = FilterOperation.Contains.ToComparisonOperator();
+
+        Assert.That(result, Is.EqualTo(ComparisonOperator.CONTAINS));
+    }
+
+    [Test]
     public void ToComparisonOperator_Equal_ReturnsEQ()
     {
         var result = FilterOperation.Equal.ToComparisonOperator();
@@ -74,6 +82,16 @@ public class FilterOperationExtensionTests
         return;
 
         void Act() => operation.ToComparisonOperator();
+    }
+
+    [Test]
+    public void ToQueryOperator_Contains_ThrowsArgumentOutOfRangeException()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(Act);
+
+        return;
+
+        void Act() => FilterOperation.Contains.ToQueryOperator();
     }
 
     [Test]
@@ -146,5 +164,32 @@ public class FilterOperationExtensionTests
         return;
 
         void Act() => operation.ToQueryOperator();
+    }
+
+    [TestCase(FilterOperation.Contains, ScanOperator.Contains)]
+    [TestCase(FilterOperation.Equal, ScanOperator.Equal)]
+    [TestCase(FilterOperation.GreaterThan, ScanOperator.GreaterThan)]
+    [TestCase(FilterOperation.GreaterThanOrEqual, ScanOperator.GreaterThanOrEqual)]
+    [TestCase(FilterOperation.In, ScanOperator.In)]
+    [TestCase(FilterOperation.LessThan, ScanOperator.LessThan)]
+    [TestCase(FilterOperation.LessThanOrEqual, ScanOperator.LessThanOrEqual)]
+    [TestCase(FilterOperation.NotEqual, ScanOperator.NotEqual)]
+    public void ToScanOperator_Operation_ReturnsMatchingOperator(FilterOperation operation, ScanOperator expected)
+    {
+        var result = operation.ToScanOperator();
+
+        Assert.That(result, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void ToScanOperator_InvalidOperation_ThrowsArgumentOutOfRangeException()
+    {
+        var operation = (FilterOperation) 999;
+
+        Assert.Throws<ArgumentOutOfRangeException>(Act);
+
+        return;
+
+        void Act() => operation.ToScanOperator();
     }
 }

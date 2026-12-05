@@ -10,6 +10,7 @@ public static class FilterOperationExtensions
     {
         return operation switch
         {
+            FilterOperation.Contains => ComparisonOperator.CONTAINS,
             FilterOperation.Equal => ComparisonOperator.EQ,
             FilterOperation.GreaterThan => ComparisonOperator.GT,
             FilterOperation.GreaterThanOrEqual => ComparisonOperator.GE,
@@ -33,5 +34,20 @@ public static class FilterOperationExtensions
             _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, null)
         };
     }
-}
 
+    public static ScanOperator ToScanOperator(this FilterOperation operation)
+    {
+        return operation switch
+        {
+            FilterOperation.Contains => ScanOperator.Contains,
+            FilterOperation.Equal => ScanOperator.Equal,
+            FilterOperation.GreaterThan => ScanOperator.GreaterThan,
+            FilterOperation.GreaterThanOrEqual => ScanOperator.GreaterThanOrEqual,
+            FilterOperation.In => ScanOperator.In,
+            FilterOperation.LessThan => ScanOperator.LessThan,
+            FilterOperation.LessThanOrEqual => ScanOperator.LessThanOrEqual,
+            FilterOperation.NotEqual => ScanOperator.NotEqual,
+            _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, null)
+        };
+    }
+}
