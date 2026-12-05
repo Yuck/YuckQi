@@ -3,6 +3,7 @@ using Moq;
 using NUnit.Framework;
 using Raven.Client.Documents.Session;
 using Raven.Client.Json;
+using YuckQi.Data.DocumentDb.RavenDb.Attributes;
 using YuckQi.Data.DocumentDb.RavenDb.Handlers.Write;
 using YuckQi.Data.Exceptions;
 using YuckQi.Domain.Aspects.Abstract.Interfaces;
@@ -288,11 +289,52 @@ public class RevisionHandlerTests
         return document;
     }
 
+    [Test]
+    public async Task Revise_WhenSessionDatabaseDiffers_ThrowsInvalidOperationExceptionWithoutLoading()
+    {
+        using var store = new OfflineDocumentStore("Default");
+        using var session = store.OpenAsyncSession();
+        var handler = new RevisionHandler<InventoryGadget, String, IAsyncDocumentSession>();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Revise(new InventoryGadget { Identifier = "inventorygadgets/1" }, session, CancellationToken.None));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(session.Advanced.HasChanges, Is.False);
+            Assert.That(session.Advanced.NumberOfRequests, Is.Zero);
+        }
+    }
+
+    [Test]
+    public async Task ReviseBatch_WhenSessionDatabaseDiffers_ThrowsInvalidOperationExceptionWithoutLoading()
+    {
+        using var store = new OfflineDocumentStore("Default");
+        using var session = store.OpenAsyncSession();
+        var handler = new RevisionHandler<InventoryGadget, String, IAsyncDocumentSession>();
+        var entities = new[] { new InventoryGadget { Identifier = "inventorygadgets/1" }, new InventoryGadget { Identifier = "inventorygadgets/2" } };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Revise(entities, session, CancellationToken.None));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(session.Advanced.HasChanges, Is.False);
+            Assert.That(session.Advanced.NumberOfRequests, Is.Zero);
+        }
+    }
+
     public record Gadget : DomainEntityBase<String>, IRevisionMoment
     {
         public String? Id { get; set; }
 
         public String? Name { get; set; }
+
+        public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
+    }
+
+    [Database("Inventory")]
+    public record InventoryGadget : DomainEntityBase<String>, IRevisionMoment
+    {
+        public String? Id { get; set; }
 
         public DateTimeOffset RevisionMoment { get; set; } = DateTimeOffset.UnixEpoch;
     }

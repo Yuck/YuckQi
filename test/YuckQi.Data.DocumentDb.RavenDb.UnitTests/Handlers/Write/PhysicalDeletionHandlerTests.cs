@@ -1,6 +1,7 @@
 using Moq;
 using NUnit.Framework;
 using Raven.Client.Documents.Session;
+using YuckQi.Data.DocumentDb.RavenDb.Attributes;
 using YuckQi.Data.DocumentDb.RavenDb.Handlers.Write;
 using YuckQi.Data.Exceptions;
 using YuckQi.Domain.Entities.Abstract;
@@ -99,6 +100,22 @@ public class PhysicalDeletionHandlerTests
         Assert.That(context.Run(() => handler.Delete(new Gizmo { Identifier = Guid.NewGuid() }, session.Object)), Is.True);
     }
 
+    [Test]
+    public async Task Delete_WhenSessionDatabaseDiffers_ThrowsInvalidOperationExceptionWithoutDeleting()
+    {
+        using var store = new OfflineDocumentStore("Default");
+        using var session = store.OpenAsyncSession();
+        var handler = new PhysicalDeletionHandler<InventoryGizmo, Guid, IAsyncDocumentSession>();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Delete(new InventoryGizmo { Identifier = Guid.NewGuid() }, session, CancellationToken.None));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(session.Advanced.HasChanges, Is.False);
+            Assert.That(session.Advanced.NumberOfRequests, Is.Zero);
+        }
+    }
+
     private static (Mock<IAsyncDocumentSession> Session, Mock<IAsyncAdvancedSessionOperations> Advanced) CreateSession()
     {
         var advanced = new Mock<IAsyncAdvancedSessionOperations>();
@@ -114,6 +131,12 @@ public class PhysicalDeletionHandlerTests
         public String? Id { get; set; }
 
         public String? Name { get; set; }
+    }
+
+    [Database("Inventory")]
+    public record InventoryGizmo : DomainEntityBase<Guid>
+    {
+        public String? Id { get; set; }
     }
 
     public class Widget

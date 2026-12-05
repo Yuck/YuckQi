@@ -1,11 +1,40 @@
 using System.Globalization;
+using Moq;
 using NUnit.Framework;
+using Raven.Client.Documents;
+using Raven.Client.Documents.Conventions;
+using Raven.Client.Documents.Session;
+using YuckQi.Data.DocumentDb.RavenDb.Attributes;
 using YuckQi.Data.DocumentDb.RavenDb.Extensions;
 
 namespace YuckQi.Data.DocumentDb.RavenDb.UnitTests.Extensions;
 
 public class DocumentModelExtensionsTests
 {
+    [Test]
+    public void GetCollectionName_WithCollectionAttribute_ReturnsAttributeName()
+    {
+        Assert.That(typeof(CollectionDocument).GetCollectionName(), Is.EqualTo("Widgets"));
+    }
+
+    [Test]
+    public void GetCollectionName_WithoutCollectionAttribute_ReturnsRavenDbDefault()
+    {
+        Assert.That(typeof(Document).GetCollectionName(), Is.EqualTo(DocumentConventions.DefaultGetCollectionName(typeof(Document))));
+    }
+
+    [Test]
+    public void GetDatabaseName_WithDatabaseAttribute_ReturnsAttributeName()
+    {
+        Assert.That(typeof(DatabaseDocument).GetDatabaseName(), Is.EqualTo("Inventory"));
+    }
+
+    [Test]
+    public void GetDatabaseName_WithoutDatabaseAttribute_ReturnsNull()
+    {
+        Assert.That(typeof(Document).GetDatabaseName(), Is.Null);
+    }
+
     [Test]
     public void GetIdentifier_WithGuidDocumentId_ReturnsGuid()
     {
@@ -77,6 +106,58 @@ public class DocumentModelExtensionsTests
     }
 
     [Test]
+    public void ThrowIfSessionMismatch_WhenCollectionAttributeIsApplied_DoesNotThrow()
+    {
+        var session = CreateSession(new DocumentConventions().UseCollectionAttributes());
+
+        Assert.DoesNotThrow(() => typeof(CollectionDocument).ThrowIfSessionMismatch(session.Object));
+    }
+
+    [Test]
+    public void ThrowIfSessionMismatch_WhenCollectionAttributeIsNotApplied_ThrowsInvalidOperationException()
+    {
+        var session = CreateSession(new DocumentConventions());
+
+        var exception = Assert.Throws<InvalidOperationException>(() => typeof(CollectionDocument).ThrowIfSessionMismatch(session.Object));
+
+        Assert.That(exception.Message, Does.Contain(nameof(DocumentModelExtensions.UseCollectionAttributes)));
+    }
+
+    [Test]
+    public void ThrowIfSessionMismatch_WhenDatabaseDiffers_ThrowsInvalidOperationException()
+    {
+        using var store = new OfflineDocumentStore("Default");
+        using var session = store.OpenAsyncSession();
+
+        Assert.Throws<InvalidOperationException>(() => typeof(DatabaseDocument).ThrowIfSessionMismatch(session));
+    }
+
+    [Test]
+    public void ThrowIfSessionMismatch_WhenDatabaseMatchesIgnoringCase_DoesNotThrow()
+    {
+        using var store = new OfflineDocumentStore("Default");
+        using var session = store.OpenAsyncSession("inventory");
+
+        Assert.DoesNotThrow(() => typeof(DatabaseDocument).ThrowIfSessionMismatch(session));
+    }
+
+    [Test]
+    public void ThrowIfSessionMismatch_WhenSessionDoesNotReportDatabase_ThrowsInvalidOperationException()
+    {
+        var session = CreateSession(new DocumentConventions());
+
+        Assert.Throws<InvalidOperationException>(() => typeof(DatabaseDocument).ThrowIfSessionMismatch(session.Object));
+    }
+
+    [Test]
+    public void ThrowIfSessionMismatch_WithoutAttributes_DoesNotReadTheStore()
+    {
+        var session = new Mock<IAsyncDocumentSession>(MockBehavior.Strict);
+
+        Assert.DoesNotThrow(() => typeof(Document).ThrowIfSessionMismatch(session.Object));
+    }
+
+    [Test]
     public void ToDocumentId_UsesInvariantCulture()
     {
         var culture = CultureInfo.CurrentCulture;
@@ -100,6 +181,57 @@ public class DocumentModelExtensionsTests
         var document = new Document { Id = identifier.ToDocumentId() };
 
         Assert.That(document.GetIdentifier<Document, Guid>(), Is.EqualTo(identifier));
+    }
+
+    [Test]
+    public void UseCollectionAttributes_KeepsExistingConventionForOtherTypes()
+    {
+        var conventions = new DocumentConventions { FindCollectionName = t => "Custom" + t.Name };
+
+        conventions.UseCollectionAttributes();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(conventions.GetCollectionName(typeof(CollectionDocument)), Is.EqualTo("Widgets"));
+            Assert.That(conventions.GetCollectionName(typeof(Document)), Is.EqualTo("CustomDocument"));
+        }
+    }
+
+    [Test]
+    public void UseCollectionAttributes_UsesAttributeName()
+    {
+        var conventions = new DocumentConventions().UseCollectionAttributes();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(conventions.GetCollectionName(typeof(CollectionDocument)), Is.EqualTo("Widgets"));
+            Assert.That(conventions.GetCollectionName(typeof(Document)), Is.EqualTo(DocumentConventions.DefaultGetCollectionName(typeof(Document))));
+        }
+    }
+
+    private static Mock<IAsyncDocumentSession> CreateSession(DocumentConventions conventions)
+    {
+        var advanced = new Mock<IAsyncAdvancedSessionOperations>();
+        var session = new Mock<IAsyncDocumentSession>();
+        var store = new Mock<IDocumentStore>();
+
+        store.Setup(t => t.Conventions).Returns(conventions);
+        advanced.Setup(t => t.DocumentStore).Returns(store.Object);
+        session.Setup(t => t.Advanced).Returns(advanced.Object);
+
+        return session;
+    }
+
+    [Collection("Widgets")]
+    public class CollectionDocument
+    {
+        public String? Id { get; set; }
+    }
+
+    [Database("Inventory")]
+    public class DatabaseDocument
+    {
+        public String? Id { get; set; }
     }
 
     public class Document

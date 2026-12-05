@@ -1,0 +1,122 @@
+using Moq;
+using NUnit.Framework;
+using Raven.Client.Documents;
+using Raven.Client.Documents.Conventions;
+using Raven.Client.Documents.Session;
+using YuckQi.Data.DocumentDb.RavenDb.Attributes;
+using YuckQi.Data.DocumentDb.RavenDb.Extensions;
+using YuckQi.Data.DocumentDb.RavenDb.Handlers.Read;
+using YuckQi.Data.DocumentDb.RavenDb.Handlers.Read.Options;
+using YuckQi.Data.Filtering;
+using YuckQi.Data.Sorting;
+using YuckQi.Domain.Entities.Abstract;
+using YuckQi.Domain.ValueObjects;
+
+namespace YuckQi.Data.DocumentDb.RavenDb.UnitTests.Handlers.Read;
+
+public class SearchHandlerTests
+{
+    [Test]
+    public async Task SearchAsync_AppliesFilterSortAndPage()
+    {
+        using var source = new CancellationTokenSource();
+        var query = CreateQuery<Gadget>();
+        var session = CreateSession(query.Object, new DocumentConventions());
+        var handler = new SearchHandler<Gadget, String, IAsyncDocumentSession>();
+        var parameters = new[] { new FilterCriteria("Name", FilterOperation.Contains, "ad") };
+        var sort = new[] { new SortCriteria("Name", SortOrder.Descending) };
+        var gadget = new Gadget { Identifier = "gadgets/1-A", Name = "Gadget" };
+
+        query.Setup(t => t.CountAsync(source.Token)).ReturnsAsync(11);
+        query.Setup(t => t.ToListAsync(source.Token)).ReturnsAsync([gadget]);
+
+        var result = await handler.Search(parameters, new Page(2, 5), sort, session.Object, source.Token);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Items, Is.EqualTo(new[] { gadget }));
+            Assert.That(result.TotalCount, Is.EqualTo(11));
+            query.Verify(t => t.WhereRegex("Name", "(?i)ad"), Times.Exactly(2));
+            query.Verify(t => t.OrderByDescending("Name", OrderingType.String), Times.Once);
+            query.Verify(t => t.Skip(5), Times.Once);
+            query.Verify(t => t.Take(5), Times.Once);
+            query.Verify(t => t.WaitForNonStaleResults(It.IsAny<TimeSpan?>()), Times.Never);
+        }
+    }
+
+    [Test]
+    public async Task SearchAsync_WhenCollectionAttributeIsApplied_Searches()
+    {
+        var query = CreateQuery<Widget>();
+        var session = CreateSession(query.Object, new DocumentConventions().UseCollectionAttributes());
+        var handler = new SearchHandler<Widget, String, IAsyncDocumentSession>();
+
+        query.Setup(t => t.CountAsync(It.IsAny<CancellationToken>())).ReturnsAsync(0);
+        query.Setup(t => t.ToListAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        var result = await handler.Search(Array.Empty<FilterCriteria>(), new Page(1, 10), [], session.Object, CancellationToken.None);
+
+        Assert.That(result.TotalCount, Is.Zero);
+    }
+
+    [Test]
+    public async Task SearchAsync_WhenCollectionAttributeIsNotApplied_ThrowsInvalidOperationException()
+    {
+        var query = CreateQuery<Widget>();
+        var session = CreateSession(query.Object, new DocumentConventions());
+        var handler = new SearchHandler<Widget, String, IAsyncDocumentSession>();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Search(Array.Empty<FilterCriteria>(), new Page(1, 10), [], session.Object, CancellationToken.None));
+    }
+
+    [Test]
+    public async Task SearchAsync_WhenWaitingForNonStaleResults_WaitsForCountAndSearch()
+    {
+        var query = CreateQuery<Gadget>();
+        var session = CreateSession(query.Object, new DocumentConventions());
+        var handler = new SearchHandler<Gadget, String, IAsyncDocumentSession>(new QueryOptions(true));
+
+        query.Setup(t => t.CountAsync(It.IsAny<CancellationToken>())).ReturnsAsync(0);
+        query.Setup(t => t.ToListAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        await handler.Search(Array.Empty<FilterCriteria>(), new Page(1, 10), [], session.Object, CancellationToken.None);
+
+        query.Verify(t => t.WaitForNonStaleResults(null), Times.Exactly(2));
+    }
+
+    private static Mock<IAsyncDocumentQuery<TDocument>> CreateQuery<TDocument>()
+    {
+        var query = new Mock<IAsyncDocumentQuery<TDocument>>(MockBehavior.Strict);
+
+        query.Setup(t => t.OrderByDescending(It.IsAny<String>(), It.IsAny<OrderingType>())).Returns(query.Object);
+        query.Setup(t => t.Skip(It.IsAny<Int64>())).Returns(query.Object);
+        query.Setup(t => t.Take(It.IsAny<Int64>())).Returns(query.Object);
+        query.Setup(t => t.WaitForNonStaleResults(It.IsAny<TimeSpan?>())).Returns(query.Object);
+        query.Setup(t => t.WhereNotEquals(It.IsAny<String>(), It.IsAny<Object>(), It.IsAny<Boolean>())).Returns(query.Object);
+        query.Setup(t => t.WhereRegex(It.IsAny<String>(), It.IsAny<String>())).Returns(query.Object);
+
+        return query;
+    }
+
+    private static Mock<IAsyncDocumentSession> CreateSession<TDocument>(IAsyncDocumentQuery<TDocument> query, DocumentConventions conventions)
+    {
+        var advanced = new Mock<IAsyncAdvancedSessionOperations>();
+        var session = new Mock<IAsyncDocumentSession>();
+        var store = new Mock<IDocumentStore>();
+
+        store.Setup(t => t.Conventions).Returns(conventions);
+        advanced.Setup(t => t.AsyncDocumentQuery<TDocument>(It.IsAny<String>(), It.IsAny<String>(), It.IsAny<Boolean>())).Returns(query);
+        advanced.Setup(t => t.DocumentStore).Returns(store.Object);
+        session.Setup(t => t.Advanced).Returns(advanced.Object);
+
+        return session;
+    }
+
+    public record Gadget : DomainEntityBase<String>
+    {
+        public String? Name { get; set; }
+    }
+
+    [Collection("Contraptions")]
+    public record Widget : DomainEntityBase<String>;
+}

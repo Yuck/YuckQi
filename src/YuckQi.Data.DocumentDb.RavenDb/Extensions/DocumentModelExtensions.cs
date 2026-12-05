@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Reflection;
+using Raven.Client.Documents.Conventions;
+using Raven.Client.Documents.Session;
 using YuckQi.Data.DocumentDb.RavenDb.Attributes;
 
 namespace YuckQi.Data.DocumentDb.RavenDb.Extensions;
@@ -9,18 +11,25 @@ public static class DocumentModelExtensions
 {
     private const String DefaultIdPropertyName = "Id";
 
-    private static readonly ConcurrentDictionary<Type, String> CollectionNameByType = new ();
-    private static readonly ConcurrentDictionary<Type, String> DatabaseNameByType = new ();
+    private static readonly ConcurrentDictionary<Type, CollectionAttribute?> CollectionAttributeByType = new ();
+    private static readonly ConcurrentDictionary<Type, DatabaseAttribute?> DatabaseAttributeByType = new ();
     private static readonly ConcurrentDictionary<Type, PropertyInfo> IdentifierByType = new ();
 
     public static String? GetCollectionName(this Type? type)
     {
-        return type is not null ? CollectionNameByType.GetOrAdd(type, t => GetCollectionAttribute(t)?.Name ?? t.Name) : null;
+        if (type is null)
+            return null;
+
+        var attribute = GetCollectionAttribute(type);
+        if (attribute is not null)
+            return attribute.Name;
+
+        return DocumentConventions.DefaultGetCollectionName(type);
     }
 
     public static String? GetDatabaseName(this Type? type)
     {
-        return type is not null ? DatabaseNameByType.GetOrAdd(type, t => GetDatabaseAttribute(t).Name) : null;
+        return type is not null ? GetDatabaseAttribute(type)?.Name : null;
     }
 
     public static TIdentifier? GetIdentifier<TDocument, TIdentifier>(this TDocument document)
@@ -49,6 +58,20 @@ public static class DocumentModelExtensions
         property.SetValue(document, identifier.ToDocumentId());
     }
 
+    public static void ThrowIfSessionMismatch(this Type type, IAsyncDocumentSession session)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(session);
+
+        var collection = GetCollectionAttribute(type);
+        var database = GetDatabaseAttribute(type);
+
+        if (collection is not null)
+            ThrowIfCollectionMismatch(type, collection, session);
+        if (database is not null)
+            ThrowIfDatabaseMismatch(type, database, session);
+    }
+
     public static String ToDocumentId<TIdentifier>(this TIdentifier? identifier) where TIdentifier : IEquatable<TIdentifier>
     {
         if (identifier is null)
@@ -59,22 +82,44 @@ public static class DocumentModelExtensions
         return TypeDescriptor.GetConverter(typeof(TIdentifier)).ConvertToInvariantString(identifier) ?? throw new InvalidOperationException("Identifier string representation cannot be null.");
     }
 
-    private static CollectionAttribute? GetCollectionAttribute(MemberInfo type)
+    public static DocumentConventions UseCollectionAttributes(this DocumentConventions conventions)
     {
-        return type.GetCustomAttribute(typeof(CollectionAttribute)) as CollectionAttribute;
+        ArgumentNullException.ThrowIfNull(conventions);
+
+        var fallback = conventions.FindCollectionName ?? DocumentConventions.DefaultGetCollectionName;
+
+        conventions.FindCollectionName = type => FindCollectionName(type, fallback);
+
+        return conventions;
     }
 
-    private static DatabaseAttribute GetDatabaseAttribute(MemberInfo type)
+    private static String FindCollectionName(Type type, Func<Type, String> fallback)
     {
-        if (type.GetCustomAttribute(typeof(DatabaseAttribute)) is DatabaseAttribute attribute)
-            return attribute;
+        var attribute = GetCollectionAttribute(type);
+        if (attribute is not null)
+            return attribute.Name;
 
-        throw new InvalidOperationException($"Type '{type.Name}' is missing the required [{nameof(DatabaseAttribute)}].");
+        return fallback(type);
+    }
+
+    private static CollectionAttribute? GetCollectionAttribute(Type type)
+    {
+        return CollectionAttributeByType.GetOrAdd(type, t => t.GetCustomAttribute<CollectionAttribute>());
+    }
+
+    private static DatabaseAttribute? GetDatabaseAttribute(Type type)
+    {
+        return DatabaseAttributeByType.GetOrAdd(type, t => t.GetCustomAttribute<DatabaseAttribute>());
     }
 
     private static PropertyInfo? GetIdentifierPropertyInfo(Type? type)
     {
         return type is not null ? IdentifierByType.GetOrAdd(type, IdentifierPropertyInfoValueFactory) : null;
+    }
+
+    private static String? GetSessionDatabaseName(IAsyncDocumentSession session)
+    {
+        return session.Advanced.SessionInfo?.DatabaseName;
     }
 
     private static PropertyInfo IdentifierPropertyInfoValueFactory(Type type)
@@ -86,6 +131,26 @@ public static class DocumentModelExtensions
             throw new InvalidOperationException($"Type '{type.Name}' identifier property '{DefaultIdPropertyName}' is {property.PropertyType.Name}. RavenDB document ids are strings, so it must be String.");
 
         return property;
+    }
+
+    private static void ThrowIfCollectionMismatch(Type type, CollectionAttribute attribute, IAsyncDocumentSession session)
+    {
+        var collection = session.Advanced.DocumentStore.Conventions.GetCollectionName(type);
+        if (String.Equals(collection, attribute.Name, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        throw new InvalidOperationException($"Type '{type.Name}' is marked [Collection(\"{attribute.Name}\")], but the document store puts it in the '{collection}' collection. Call {nameof(UseCollectionAttributes)}() on the store's {nameof(DocumentConventions)} before initializing it.");
+    }
+
+    private static void ThrowIfDatabaseMismatch(Type type, DatabaseAttribute attribute, IAsyncDocumentSession session)
+    {
+        var database = GetSessionDatabaseName(session);
+        if (database is null)
+            throw new InvalidOperationException($"Type '{type.Name}' is marked [Database(\"{attribute.Name}\")], but the session does not report its database through Advanced.SessionInfo, so it cannot be checked.");
+        if (String.Equals(database, attribute.Name, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        throw new InvalidOperationException($"Type '{type.Name}' is marked [Database(\"{attribute.Name}\")], but the session is open on the '{database}' database. Open the session on '{attribute.Name}', such as with new UnitOfWork(store, \"{attribute.Name}\").");
     }
 
     private static TIdentifier ToIdentifier<TIdentifier>(String id)
