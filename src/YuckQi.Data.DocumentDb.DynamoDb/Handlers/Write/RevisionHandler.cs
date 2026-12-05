@@ -1,4 +1,5 @@
 using Amazon.DynamoDBv2.DataModel;
+using YuckQi.Data.Exceptions;
 using YuckQi.Data.Handlers.Write.Abstract;
 using YuckQi.Data.Handlers.Write.Options;
 using YuckQi.Domain.Aspects.Abstract.Interfaces;
@@ -15,17 +16,7 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var list = entities.Select(PreProcess).ToList();
-        var table = scope.GetTargetTable<TDocument>();
-        var batch = table.CreateBatchWrite();
-        var documents = list.Select(MapToData);
-
-        foreach (var document in documents)
-            batch.AddDocumentToPut(scope.ToDocument(document));
-
-        Task.Run(async () => await batch.ExecuteAsync()).GetAwaiter().GetResult();
-
-        return list;
+        return Task.Run(() => Revise(entities, scope, CancellationToken.None)).GetAwaiter().GetResult();
     }
 
     public override async Task<IEnumerable<TDomainEntity>> Revise(IEnumerable<TDomainEntity> entities, TScope? scope, CancellationToken cancellationToken)
@@ -33,14 +24,18 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
         ArgumentNullException.ThrowIfNull(scope);
 
         var list = entities.Select(PreProcess).ToList();
-        var table = scope.GetTargetTable<TDocument>();
-        var batch = table.CreateBatchWrite();
-        var documents = list.Select(MapToData);
+        if (list.Count == 0)
+            return list;
 
-        foreach (var document in documents)
-            batch.AddDocumentToPut(scope.ToDocument(document));
+        var documents = list.Select(MapToDocument).ToList();
+        var write = new TableWrite<TDocument>(scope);
+        var repeated = write.FindRepeatedKey(documents);
+        if (repeated is not null)
+            throw new RevisionException<TDomainEntity, TIdentifier>(list[repeated.Value].Identifier, new InvalidOperationException("The key of the item occurs more than once in the batch."));
 
-        await batch.ExecuteAsync(cancellationToken);
+        var failed = await write.Revise(documents, cancellationToken);
+        if (failed is not null)
+            throw new RevisionException<TDomainEntity, TIdentifier>(list[failed.Value].Identifier);
 
         return list;
     }
@@ -49,21 +44,21 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var task = Task.Run(async () => await DoRevise(entity, scope, CancellationToken.None));
-        var result = task.GetAwaiter().GetResult();
-
-        return result;
+        return Task.Run(() => DoRevise(entity, scope, CancellationToken.None)).GetAwaiter().GetResult();
     }
 
-    protected override async Task<Boolean> DoRevise(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
+    protected override Task<Boolean> DoRevise(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var document = MapToData(entity) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entity to {typeof(TDocument).Name} document.");
-        var table = scope.GetTargetTable<TDocument>();
+        var document = MapToDocument(entity);
+        var write = new TableWrite<TDocument>(scope);
 
-        await table.PutItemAsync(scope.ToDocument(document), cancellationToken);
+        return write.Revise(document, cancellationToken);
+    }
 
-        return true;
+    private TDocument MapToDocument(TDomainEntity entity)
+    {
+        return MapToData(entity) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entity to {typeof(TDocument).Name} document.");
     }
 }

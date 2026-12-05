@@ -35,10 +35,32 @@ public class UnitOfWorkTests
     }
 
     [Test]
-    public void Dispose_DisposesContext()
+    public void Dispose_DoesNotDisposeBorrowedContext()
     {
         var context = new Mock<IDynamoDBContext>();
         var uow = new UnitOfWork(context.Object);
+
+        uow.Dispose();
+
+        context.Verify(t => t.Dispose(), Times.Never);
+    }
+
+    [Test]
+    public void Dispose_WithOwnsContextFalse_DoesNotDisposeContext()
+    {
+        var context = new Mock<IDynamoDBContext>();
+        var uow = new UnitOfWork(context.Object, false);
+
+        uow.Dispose();
+
+        context.Verify(t => t.Dispose(), Times.Never);
+    }
+
+    [Test]
+    public void Dispose_WithOwnedContext_DisposesContext()
+    {
+        var context = new Mock<IDynamoDBContext>();
+        var uow = new UnitOfWork(context.Object, true);
 
         uow.Dispose();
 
@@ -60,7 +82,7 @@ public class UnitOfWorkTests
     public void Dispose_WhenCalledTwice_SecondCallIsNoOp()
     {
         var context = new Mock<IDynamoDBContext>();
-        var uow = new UnitOfWork(context.Object);
+        var uow = new UnitOfWork(context.Object, true);
 
         uow.Dispose();
         uow.Dispose();
