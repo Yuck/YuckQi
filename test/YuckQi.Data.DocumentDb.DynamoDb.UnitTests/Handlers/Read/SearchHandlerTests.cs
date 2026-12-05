@@ -173,6 +173,48 @@ public class SearchHandlerTests
     }
 
     [Test]
+    public async Task Search_Async_WithBooleanValue_ConvertsLikeDefaultContext()
+    {
+        var table = new TableMock("Identifier", null, [CreateDocument(1, "A")]);
+        var scope = table.CreateScope(ToSurLaTableDocument);
+        var handler = new SearchHandler<SurLaTableDocument, Int32, IDynamoDBContext>();
+        var parameters = new[] { new FilterCriteria("IsActive", false) };
+        var page = new Page(1, 10);
+
+        await handler.Search(parameters, page, [], scope.Object, CancellationToken.None);
+
+        Assert.That(table.Scans.Single().ExpressionAttributeValues[":f0"].N, Is.EqualTo("0"));
+    }
+
+    [Test]
+    public async Task Search_Async_WithV2Conversion_SendsBool()
+    {
+        var table = new TableMock("Identifier", null, [CreateDocument(1, "A")]);
+        var scope = table.CreateScope(ToSurLaTableDocument);
+        var handler = new SearchHandler<SurLaTableDocument, Int32, IDynamoDBContext>(DynamoDBEntryConversion.V2);
+        var parameters = new[] { new FilterCriteria("IsActive", false) };
+        var page = new Page(1, 10);
+
+        await handler.Search(parameters, page, [], scope.Object, CancellationToken.None);
+
+        Assert.That(table.Scans.Single().ExpressionAttributeValues[":f0"].BOOL, Is.False);
+    }
+
+    [Test]
+    public async Task Search_Async_WithMapperAndV2Conversion_SendsBool()
+    {
+        var table = new TableMock("Identifier", null, [CreateDocument(1, "A")]);
+        var scope = table.CreateScope(ToSurLaTableDocument);
+        var handler = new SearchHandler<SurLaTableDocument, Int32, IDynamoDBContext, SurLaTableDocument>(null, DynamoDBEntryConversion.V2);
+        var parameters = new[] { new FilterCriteria("IsActive", true) };
+        var page = new Page(1, 10);
+
+        await handler.Search(parameters, page, [], scope.Object, CancellationToken.None);
+
+        Assert.That(table.Scans.Single().ExpressionAttributeValues[":f0"].BOOL, Is.True);
+    }
+
+    [Test]
     public async Task Count_Async_WithFilter_ScansKeysOnlyAndKeepsFilter()
     {
         var table = new TableMock("Identifier", "Name", [CreateDocument(1, "A")]);

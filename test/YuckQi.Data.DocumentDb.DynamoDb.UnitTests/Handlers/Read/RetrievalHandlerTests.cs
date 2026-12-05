@@ -709,6 +709,63 @@ public class RetrievalHandlerTests
     }
 
     [Test]
+    public async Task GetList_Async_WithBooleanValue_ConvertsLikeDefaultContext()
+    {
+        var table = new TableMock("Identifier", null, [CreateDocument(1, "A")]);
+        var scope = table.CreateScope(ToSurLaTableDocument);
+        var handler = new RetrievalHandler<SurLaTableDocument, Int32, IDynamoDBContext>(HashKeyFactory);
+        var parameters = new[] { new FilterCriteria("IsActive", true) };
+
+        await handler.GetList(parameters, scope.Object, CancellationToken.None);
+
+        var value = table.Scans.Single().ExpressionAttributeValues[":f0"];
+
+        Assert.That(value.N, Is.EqualTo("1"));
+        Assert.That(value.BOOL, Is.Null);
+
+        return;
+
+        Primitive HashKeyFactory(Int32 t) => t;
+    }
+
+    [Test]
+    public async Task GetList_Async_WithBooleanValueAndV2Conversion_SendsBool()
+    {
+        var table = new TableMock("Identifier", null, [CreateDocument(1, "A")]);
+        var scope = table.CreateScope(ToSurLaTableDocument);
+        var handler = new RetrievalHandler<SurLaTableDocument, Int32, IDynamoDBContext, SurLaTableDocument>(HashKeyFactory, null, null, DynamoDBEntryConversion.V2);
+        var parameters = new[] { new FilterCriteria("IsActive", true) };
+
+        await handler.GetList(parameters, scope.Object, CancellationToken.None);
+
+        var value = table.Scans.Single().ExpressionAttributeValues[":f0"];
+
+        Assert.That(value.BOOL, Is.True);
+        Assert.That(value.N, Is.Null);
+
+        return;
+
+        Primitive HashKeyFactory(Int32 t) => t;
+    }
+
+    [Test]
+    public async Task Get_Async_WithBooleanValueAndV2Conversion_SendsBool()
+    {
+        var table = new TableMock("Identifier", null, [CreateDocument(1, "A")]);
+        var scope = table.CreateScope(ToSurLaTableDocument);
+        var handler = new RetrievalHandler<SurLaTableDocument, Int32, IDynamoDBContext>(HashKeyFactory, null, DynamoDBEntryConversion.V2);
+        var parameters = new[] { new FilterCriteria("IsActive", true) };
+
+        await handler.Get(parameters, scope.Object, CancellationToken.None);
+
+        Assert.That(table.Scans.Single().ExpressionAttributeValues[":f0"].BOOL, Is.True);
+
+        return;
+
+        Primitive HashKeyFactory(Int32 t) => t;
+    }
+
+    [Test]
     public void GetList_WithUnconvertibleValue_ThrowsNotSupportedException()
     {
         var table = new TableMock("Identifier", null);
