@@ -24,6 +24,8 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
     {
         ArgumentNullException.ThrowIfNull(scope);
 
+        typeof(TDocument).ThrowIfSessionMismatch(scope);
+
         var list = entities.Select(PreProcess).ToList();
         var documents = MapToDocuments(list);
         var ids = new HashSet<String>(StringComparer.OrdinalIgnoreCase);
@@ -74,6 +76,8 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
     protected override async Task<TIdentifier?> DoCreate(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
+
+        typeof(TDocument).ThrowIfSessionMismatch(scope);
 
         var document = MapToData(entity) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entity to {typeof(TDocument).Name} document.");
 

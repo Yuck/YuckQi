@@ -1,6 +1,7 @@
 using Moq;
 using NUnit.Framework;
 using Raven.Client.Documents.Session;
+using YuckQi.Data.DocumentDb.RavenDb.Attributes;
 using YuckQi.Data.DocumentDb.RavenDb.Handlers.Read;
 using YuckQi.Data.DocumentDb.RavenDb.Handlers.Write;
 using YuckQi.Data.Exceptions;
@@ -327,6 +328,40 @@ public class CreationHandlerTests
         document.Id = id;
     }
 
+    [Test]
+    public async Task Create_WhenSessionDatabaseDiffers_ThrowsInvalidOperationExceptionWithoutStoring()
+    {
+        using var store = new OfflineDocumentStore("Default");
+        using var session = store.OpenAsyncSession();
+        var handler = new CreationHandler<InventoryDocument, String, IAsyncDocumentSession>();
+        var entity = new InventoryDocument { Identifier = "inventorydocuments/1" };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Create(entity, session, CancellationToken.None));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(session.Advanced.HasChanges, Is.False);
+            Assert.That(session.Advanced.NumberOfRequests, Is.Zero);
+        }
+    }
+
+    [Test]
+    public async Task CreateBatch_WhenSessionDatabaseDiffers_ThrowsInvalidOperationExceptionWithoutStoring()
+    {
+        using var store = new OfflineDocumentStore("Default");
+        using var session = store.OpenAsyncSession();
+        var handler = new CreationHandler<InventoryDocument, String, IAsyncDocumentSession>();
+        var entities = new[] { new InventoryDocument { Identifier = "inventorydocuments/1" }, new InventoryDocument() };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Create(entities, session, CancellationToken.None));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(session.Advanced.HasChanges, Is.False);
+            Assert.That(session.Advanced.NumberOfRequests, Is.Zero);
+        }
+    }
+
     private static (Mock<IAsyncDocumentSession> Session, Mock<IAsyncAdvancedSessionOperations> Advanced) CreateSession()
     {
         var advanced = new Mock<IAsyncAdvancedSessionOperations>();
@@ -350,6 +385,14 @@ public class CreationHandlerTests
     }
 
     public record GuidDocument : DomainEntityBase<Guid>, ICreationMoment, IIdentifiedDocument
+    {
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
+
+        public String? Id { get; set; }
+    }
+
+    [Database("Inventory")]
+    public record InventoryDocument : DomainEntityBase<String>, ICreationMoment, IIdentifiedDocument
     {
         public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
 

@@ -1,5 +1,6 @@
 using Raven.Client.Documents.Session;
 using YuckQi.Data.DocumentDb.RavenDb.Extensions;
+using YuckQi.Data.DocumentDb.RavenDb.Handlers.Read.Options;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Handlers.Read.Abstract;
 using YuckQi.Data.Sorting;
@@ -10,10 +11,12 @@ using YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces;
 
 namespace YuckQi.Data.DocumentDb.RavenDb.Handlers.Read;
 
-public class SearchHandler<TDomainEntity, TIdentifier, TScope> : SearchHandler<TDomainEntity, TIdentifier, TScope?, TDomainEntity> where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IAsyncDocumentSession?;
+public class SearchHandler<TDomainEntity, TIdentifier, TScope>(QueryOptions? options = null) : SearchHandler<TDomainEntity, TIdentifier, TScope?, TDomainEntity>(null, options) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IAsyncDocumentSession?;
 
-public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMapper? mapper = null) : SearchHandlerBase<TDomainEntity, TIdentifier, TScope?, TDocument>(mapper) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IAsyncDocumentSession?
+public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMapper? mapper = null, QueryOptions? options = null) : SearchHandlerBase<TDomainEntity, TIdentifier, TScope?, TDocument>(mapper) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IAsyncDocumentSession?
 {
+    private readonly QueryOptions _options = options ?? new QueryOptions();
+
     protected override Int32 DoCount(IReadOnlyCollection<FilterCriteria> parameters, TScope? scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
@@ -25,7 +28,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var query = scope.Advanced.AsyncDocumentQuery<TDocument>().ApplyFilter(parameters);
+        var query = CreateQuery(parameters, scope);
         var total = await query.CountAsync(cancellationToken);
 
         return total;
@@ -42,12 +45,23 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var query = sort.Aggregate(scope.Advanced.AsyncDocumentQuery<TDocument>().ApplyFilter(parameters), (t, u) => u.Order == SortOrder.Ascending ? t.OrderBy(u.Expression) : t.OrderByDescending(u.Expression));
+        var query = sort.Aggregate(CreateQuery(parameters, scope), (t, u) => u.Order == SortOrder.Ascending ? t.OrderBy(u.Expression) : t.OrderByDescending(u.Expression));
         var documents = await query.Skip(page.GetOffset())
                                    .Take(page.PageSize)
                                    .ToListAsync(cancellationToken);
         var entities = MapToEntityCollection(documents);
 
         return entities;
+    }
+
+    private IAsyncDocumentQuery<TDocument> CreateQuery(IReadOnlyCollection<FilterCriteria> parameters, IAsyncDocumentSession scope)
+    {
+        typeof(TDocument).ThrowIfSessionMismatch(scope);
+
+        var query = scope.Advanced.AsyncDocumentQuery<TDocument>().ApplyFilter(parameters);
+        if (! _options.WaitForNonStaleResults)
+            return query;
+
+        return query.WaitForNonStaleResults(_options.WaitForNonStaleResultsTimeout);
     }
 }

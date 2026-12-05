@@ -25,6 +25,8 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
     {
         ArgumentNullException.ThrowIfNull(scope);
 
+        typeof(TDocument).ThrowIfSessionMismatch(scope);
+
         var list = entities.Select(PreProcess).ToList();
         if (list.Count == 0)
             return list;
@@ -68,6 +70,8 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
     protected override async Task<Boolean> DoRevise(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
+
+        typeof(TDocument).ThrowIfSessionMismatch(scope);
 
         var document = MapToData(entity) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entity to {typeof(TDocument).Name} document.");
         var target = await scope.LoadAsync<TDocument>(entity.Identifier.ToDocumentId(), cancellationToken);

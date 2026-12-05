@@ -21,6 +21,8 @@ public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TDocume
     {
         ArgumentNullException.ThrowIfNull(scope);
 
+        typeof(TDocument).ThrowIfSessionMismatch(scope);
+
         var id = entity.Identifier.ToDocumentId();
         if (! await scope.Advanced.ExistsAsync(id, cancellationToken))
             return false;

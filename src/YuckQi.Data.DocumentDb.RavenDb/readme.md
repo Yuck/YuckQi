@@ -9,16 +9,59 @@ Provides concrete handler implementations that operate over an `IAsyncDocumentSe
 - **`CreationHandler`** &ndash; stores new documents in RavenDB; see [Identifiers](#identifiers) and [Writing](#writing)
 - **`RevisionHandler`** &ndash; updates existing documents in place; see [Writing](#writing)
 - **`PhysicalDeletionHandler`** &ndash; deletes existing documents; see [Writing](#writing)
-- **`RetrievalHandler`** &ndash; retrieves documents by identifier or filter criteria. `Get` with filter criteria uses `SingleOrDefaultAsync` and throws `InvalidOperationException` when more than one document matches
-- **`SearchHandler`** &ndash; paginated document search
+- **`RetrievalHandler`** &ndash; retrieves documents by identifier or filter criteria. `Get` with filter criteria uses `SingleOrDefaultAsync` and throws `InvalidOperationException` when more than one document matches; see [Reading](#reading)
+- **`SearchHandler`** &ndash; paginated document search; see [Reading](#reading)
+- **`QueryOptions`** &ndash; options for `RetrievalHandler` and `SearchHandler` queries, such as waiting for non-stale results; see [Reading](#reading)
 - **`UnitOfWork`** &ndash; unit of work backed by `IAsyncDocumentSession`; `SaveChanges()` / `SaveChanges(CancellationToken)` flush all pending session changes to the server using RavenDB's session-level unit of work (not a database transaction in the relational sense)
-- **`DatabaseAttribute`** / **`CollectionAttribute`** &ndash; attributes for specifying database and collection names on document types (optional; RavenDB infers collection from type by default)
-- **`DocumentModelExtensions`** &ndash; collection and database name resolution, identifier handling, and document ID conversion
-- **`DocumentQueryExtensions`** &ndash; applies `FilterCriteria` to RavenDB document queries (`IDocumentQuery` / `IAsyncDocumentQuery`)
+- **`DatabaseAttribute`** / **`CollectionAttribute`** &ndash; optional attributes naming the database and collection of a document type; see [Collections and databases](#collections-and-databases)
+- **`DocumentModelExtensions`** &ndash; collection and database name resolution (including `DocumentConventions.UseCollectionAttributes()`), identifier handling, and document ID conversion
+- **`DocumentQueryExtensions`** &ndash; applies `FilterCriteria` to RavenDB document queries (`IDocumentQuery` / `IAsyncDocumentQuery`); see [Filtering](#filtering)
 
 All handlers provide overloads with an explicit `TDocument` type parameter for domain-to-document mapping.
 
-Use `[DatabaseAttribute]` and `[CollectionAttribute]` when targeting multiple databases or custom collection names.
+## Collections and databases
+
+RavenDB picks a document's collection from the document store's conventions, and a session works on one database. The attributes do not change either; they state what a document type expects, and every handler checks that before it reads or writes:
+
+- `[Collection("name")]` takes effect when the store's conventions use it. Call `UseCollectionAttributes()` on the conventions before initializing the store; types without the attribute keep the store's previous `FindCollectionName` (RavenDB's default unless you set one). The collection then applies to stored documents, generated ids (`name/1-A`) and queries alike.
+
+  ```csharp
+  var store = new DocumentStore { Urls = urls, Database = "Inventory" };
+
+  store.Conventions.UseCollectionAttributes();
+  store.Initialize();
+  ```
+
+- `[Database("name")]` requires the session to be open on that database, such as `new UnitOfWork(store, "name")`. Database and collection names are compared ignoring case, as RavenDB does.
+
+A handler throws `InvalidOperationException` when the store puts a `[Collection]` type in another collection, or the session is open on another database than its `[Database]` (or does not report its database through `Advanced.SessionInfo`), so neither attribute is silently ignored. Types without the attributes are not checked.
+
+RavenDB cannot move a stored document to another collection: `Revise` keeps the collection the document is stored in, and only new documents and queries follow `[Collection]`. When documents already exist in RavenDB's default collection for the type (`WidgetDocument` &rarr; `WidgetDocuments`), either name that collection in the attribute (`[Collection("WidgetDocuments")]`), or move the documents before switching: load each one, delete it, save, and store it again with the new collection. Otherwise `Get` by identifier still finds the old documents, but `GetList` and `Search` no longer return them.
+
+`GetCollectionName()` returns the attribute's name, or RavenDB's default collection name for the type (`Customer` &rarr; `Customers`). `GetDatabaseName()` returns the attribute's name, or `null`.
+
+## Reading
+
+`Get` by identifier loads the document (`LoadAsync`), so it sees documents stored or changed earlier in the session and documents saved by anyone else, as the other providers do.
+
+`Get` and `GetList` with filter criteria or an expression, and `Search` (both its count and its page), run a RavenDB query against an index instead:
+
+- A query does not see documents stored, changed or deleted in the session but not saved yet; call `SaveChanges` first.
+- RavenDB updates indexes in the background, so a query can return stale results that miss documents saved moments earlier, including by the same unit of work. By default the handlers do not wait for the index.
+
+Pass `QueryOptions` to the `RetrievalHandler` or `SearchHandler` constructor (after the mapper, for the overloads with a `TDocument`) to wait for the index instead:
+
+```csharp
+var options = new QueryOptions(waitForNonStaleResults: true, waitForNonStaleResultsTimeout: TimeSpan.FromSeconds(5));
+var handler = new RetrievalHandler<Customer, Guid, IAsyncDocumentSession>(options);
+```
+
+Each query then calls `WaitForNonStaleResults`, and throws `TimeoutException` when the index is still stale after the timeout (`DocumentConventions.WaitForNonStaleResultsTimeout`, 15 seconds by default, when it is `null`). Waiting costs time on every query; to pay it once per write instead, call `scope.Advanced.WaitForIndexesAfterSaveChanges()` on the session before `SaveChanges`.
+
+## Filtering
+
+- `Contains` is a case-insensitive substring match, the same as MemDb, MongoDB and the Dapper providers. It becomes `regex(field, '(?i)...')` with the value lower-cased with the invariant culture, as RavenDB stores the index terms it matches, and escaped by `Regex.Escape`, so regex metacharacters match literally. A value that is not a `String` is converted with `Convert.ToString` in the invariant culture, as RavenDB indexes it, so `1.5` stays `1.5` in every culture (MemDb and the Dapper providers use the current culture). A `null` field never matches, and an empty field only matches an empty value; a `null` value throws `ArgumentException`. It is meant for string fields. Like any RavenDB regex query it checks every indexed term of the field, so it is slower than `Equal` on large collections.
+- `In` takes a collection of values. A `String` or `Byte[]` value throws `ArgumentException` instead of being split into its characters or bytes, as in MongoDB; wrap a single value in an array.
 
 ## Identifiers
 
@@ -48,6 +91,11 @@ Upgrading to 10.5.1:
 - `Delete` now throws `PhysicalDeletionException` when the document does not exist. It used to report success. Deleting a loaded document that was changed in the session no longer throws `InvalidOperationException`.
 - `Create`, `Revise` and `Delete` now cost a request to the server per document (a batch `Revise` costs one request) unless the session already has the document.
 - The synchronous overloads no longer deadlock under a `SynchronizationContext`.
+- `[Collection]` and `[Database]` are now checked by every handler. A `[Collection]` type throws `InvalidOperationException` unless the store's conventions call `UseCollectionAttributes()`, and a `[Database]` type throws when the session is open on another database. Both attributes used to be ignored, so such documents went to RavenDB's default collection and the session's database. Existing documents stay where they are: name their current collection in `[Collection]`, or move them before calling `UseCollectionAttributes()`, or `GetList` and `Search` stop returning them; see [Collections and databases](#collections-and-databases).
+- `GetCollectionName()` now returns RavenDB's default collection name (`Customers`) for a type without `[Collection]`; it used to return the type name (`Customer`). `GetDatabaseName()` now returns `null` for a type without `[Database]`; it used to throw `InvalidOperationException`.
+- `FilterOperation.Contains` is now supported, as a case-insensitive substring match, and so are `String.Contains` calls in the expressions passed to `Get`, `GetList` and `Search`. Both used to throw `ArgumentOutOfRangeException`.
+- `In` with a `String` or `Byte[]` value now throws `ArgumentException`. It used to match each character separately.
+- `RetrievalHandler` and `SearchHandler` take an optional `QueryOptions` to wait for non-stale results. It comes after the `IMapper`, so existing constructor calls are unchanged.
 
 Upgrading to 10.5.0:
 
