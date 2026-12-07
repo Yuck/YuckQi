@@ -5,8 +5,8 @@ An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) f
 ## Key Types
 
 - **`SqlGenerator<TRecord>`** &ndash; Oracle-specific `ISqlGenerator` implementation using double-quoted identifiers (as written, or folded to upper case with `IdentifierCasing.Fold`), `:param` bind variables numbered by position (`:c0` for record values, `:p0` for filter values, so properties named after reserved words such as `Date` or `Level` bind), `OFFSET ... FETCH` pagination, and `lower(column) LIKE lower(value)` with `ESCAPE` for `FilterOperation.Contains` (a case-insensitive substring match whatever the session or column collation). A search with no sort orders by the record's key columns
-- **`DbTypes`** &ndash; `DbTypes.Default` is the `DbTypeMap` this package's `SqlGenerator` gives the handlers, which use it unless you pass a map; start a custom map from it with `With(type, dbType)`
-- **Handlers** &ndash; use `RetrievalHandler`, `SearchHandler`, `CreationHandler`, `RevisionHandler` and `PhysicalDeletionHandler` from YuckQi.Data.Sql.Dapper with this package's `SqlGenerator`: `new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>())`. They bind values with `DbTypes.Default` unless you pass a map. A generated key is read back with `returning ... into` an output parameter. See the [YuckQi.Data.Sql.Dapper readme](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper) for which columns they read and write and how identifiers are mapped to keys
+- **`SqlGenerator.DbTypeMap`** &ndash; the `DbTypeMap` this package's `SqlGenerator` gives the handlers, which use it unless you pass a map; start a custom map from it with `With(type, dbType)`
+- **Handlers** &ndash; use `RetrievalHandler`, `SearchHandler`, `CreationHandler`, `RevisionHandler` and `PhysicalDeletionHandler` from YuckQi.Data.Sql.Dapper with this package's `SqlGenerator`: `new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>())`. They bind values with the generator's `DbTypeMap` unless you pass a map. A generated key is read back with `returning ... into` an output parameter. See the [YuckQi.Data.Sql.Dapper readme](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper) for which columns they read and write and how identifiers are mapped to keys
 
 Each handler has an overload with an explicit `TRecord` type parameter for domain-to-record mapping.
 
@@ -26,14 +26,18 @@ Folding applies to every statement the generator builds, including get-by-identi
 
 ## Filter Value Types
 
-ODP.NET doesn't bind every `DbType` the other providers use, and Oracle before 23ai has no `BOOLEAN` column type, so `DbTypes.Default` differs from the other providers. These apply to filter values and keys, and the `Guid`, `Boolean` and `DateOnly` entries also apply to column values written by create and revise.
+ODP.NET doesn't bind every `DbType` the other providers use, and Oracle before 23ai has no `BOOLEAN` column type, so the generator's `DbTypeMap` differs from the other providers. These apply to filter values and keys, and the `Guid`, `Boolean` and `DateOnly` entries also apply to column values written by create and revise.
 
-- **`Boolean`** &ndash; bound as `DbType.Int16` with `1` / `0`, for the usual `NUMBER(1)` column. On a 23ai `BOOLEAN` column, pass `DbTypes.Default.With(typeof(Boolean), DbType.Boolean)`.
+- **`Boolean`** &ndash; bound as `DbType.Int16` with `1` / `0`, for the usual `NUMBER(1)` column. On a 23ai `BOOLEAN` column, pass `new SqlGenerator<Customer>().DbTypeMap.With(typeof(Boolean), DbType.Boolean)`.
 - **`Guid`** &ndash; bound as `DbType.Binary` with `Guid.ToByteArray()`, for a `RAW(16)` column. ODP.NET binds `DbType.Guid` as a `BLOB`, which can't be compared with `RAW(16)`. `ToByteArray()` uses .NET's byte order, so a `RAW(16)` written in a different byte order, such as by `HEXTORAW` of the GUID's text form, won't match.
 - **`DateTime`** &ndash; bound as `DbType.DateTime` (`TIMESTAMP`). ODP.NET doesn't list `DbType.DateTime2`.
 - **`DateOnly`** &ndash; bound as `DbType.Date` with a `DateTime` at midnight.
 - **`TimeOnly`** &ndash; not mapped, because Oracle has no time-of-day type and ODP.NET binds `DbType.Time` as a `TIMESTAMP`. Dapper passes `TimeOnly` parameters to ODP.NET as they are and doesn't call a `SqlMapper.TypeHandler<TimeOnly>` for them, so give the record a `TimeSpan` property for an `INTERVAL DAY TO SECOND` column, or add an entry with `With`.
-- **`String`** &ndash; bound as `DbType.AnsiString` (`VARCHAR2`). With an `AL32UTF8` database character set, the default since Oracle 12.2, that holds any character. On another character set, pass `DbTypes.Default.With(typeof(String), DbType.String)` to bind `NVARCHAR2`.
+- **`String`** &ndash; bound as `DbType.AnsiString` (`VARCHAR2`). With an `AL32UTF8` database character set, the default since Oracle 12.2, that holds any character. On another character set, pass `new SqlGenerator<Customer>().DbTypeMap.With(typeof(String), DbType.String)` to bind `NVARCHAR2`.
+
+Upgrading to 10.6.0:
+
+- `DbTypes` is removed. Use the generator's `DbTypeMap` (`new SqlGenerator<Customer>().DbTypeMap`) instead of `DbTypes.Default`; it holds the same entries, and every generator returns the same map.
 
 Upgrading to 10.5.0:
 

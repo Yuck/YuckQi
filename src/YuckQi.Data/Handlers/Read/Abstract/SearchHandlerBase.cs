@@ -2,12 +2,12 @@ using System.Linq.Expressions;
 using YuckQi.Data.Extensions;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Filtering.Extensions;
-using YuckQi.Data.Filtering.Internal;
 using YuckQi.Data.Handlers.Read.Abstract.Interfaces;
 using YuckQi.Data.Sorting;
 using YuckQi.Domain.Entities.Abstract.Interfaces;
 using YuckQi.Domain.ValueObjects;
 using YuckQi.Domain.ValueObjects.Abstract.Interfaces;
+using YuckQi.Domain.ValueObjects.Extensions;
 using YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces;
 
 namespace YuckQi.Data.Handlers.Read.Abstract;
@@ -33,8 +33,8 @@ public abstract class SearchHandlerBase<TDomainEntity, TIdentifier, TScope, TDat
     public IPage<TDomainEntity> Search(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        FilterCriteriaGuard.ThrowIfInvalid(parameters);
-        PageGuard.ThrowIfInvalid(page);
+        ThrowIfInvalid(parameters);
+        page.ThrowIfInvalid();
 
         var entities = DoSearch(parameters, page, sort, scope);
         var total = DoCount(parameters, scope);
@@ -45,8 +45,8 @@ public abstract class SearchHandlerBase<TDomainEntity, TIdentifier, TScope, TDat
     public async Task<IPage<TDomainEntity>> Search(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        FilterCriteriaGuard.ThrowIfInvalid(parameters);
-        PageGuard.ThrowIfInvalid(page);
+        ThrowIfInvalid(parameters);
+        page.ThrowIfInvalid();
 
         var entities = await DoSearch(parameters, page, sort, scope, cancellationToken);
         var total = await DoCount(parameters, scope, cancellationToken);

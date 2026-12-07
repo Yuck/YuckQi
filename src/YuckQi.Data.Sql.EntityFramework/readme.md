@@ -10,7 +10,7 @@ An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) f
 - **`PhysicalDeletionHandler`** &ndash; finds the stored record by the mapped record's primary key and removes it via `DbSet.Remove`
 - **`RetrievalHandler`** &ndash; retrieval by identifier or filter criteria using `DbSet.Find` and LINQ. `Get` with filter criteria uses `SingleOrDefault` and throws `InvalidOperationException` when more than one record matches
 - **`SearchHandler`** &ndash; paginated search with filtering and sorting via LINQ. A search with no sort criteria orders by the entity's primary key so pages don't repeat or skip rows; keyless entity types page in an undefined order
-- **`FilterCriteriaExtensions`** &ndash; builds `Expression<Func<T, Boolean>>` predicates from `FilterCriteria` for use with `IQueryable`; `FilterOperation.Contains` maps to `String.Contains` (case sensitivity follows the EF provider/collation). See [Filtering](#filtering).
+- **Filtering** &ndash; the handlers build `Expression<Func<T, Boolean>>` predicates from `FilterCriteria` for their `IQueryable` queries; `FilterOperation.Contains` maps to `String.Contains` (case sensitivity follows the EF provider/collation). See [Filtering](#filtering).
 
 ## Filtering
 

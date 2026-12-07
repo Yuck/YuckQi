@@ -36,6 +36,7 @@ Handlers follow a template-method pattern: you implement provider-specific logic
 | **YuckQi.Data.Sql.Dapper** | [![NuGet](https://img.shields.io/nuget/v/YuckQi.Data.Sql.Dapper.svg)](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper) | SQL via Dapper (base). |
 | **YuckQi.Data.Sql.Dapper.MySql** | [![NuGet](https://img.shields.io/nuget/v/YuckQi.Data.Sql.Dapper.MySql.svg)](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper.MySql) | MySQL (Dapper). |
 | **YuckQi.Data.Sql.Dapper.Oracle** | [![NuGet](https://img.shields.io/nuget/v/YuckQi.Data.Sql.Dapper.Oracle.svg)](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper.Oracle) | Oracle (Dapper). |
+| **YuckQi.Data.Sql.Dapper.PostgreSql** | [![NuGet](https://img.shields.io/nuget/v/YuckQi.Data.Sql.Dapper.PostgreSql.svg)](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper.PostgreSql) | PostgreSQL (Dapper). |
 | **YuckQi.Data.Sql.Dapper.SqlServer** | [![NuGet](https://img.shields.io/nuget/v/YuckQi.Data.Sql.Dapper.SqlServer.svg)](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper.SqlServer) | SQL Server (Dapper). |
 | **YuckQi.Data.Sql.EntityFramework** | [![NuGet](https://img.shields.io/nuget/v/YuckQi.Data.Sql.EntityFramework.svg)](https://www.nuget.org/packages/YuckQi.Data.Sql.EntityFramework) | SQL via Entity Framework Core. |
 | **YuckQi.Domain** | [![NuGet](https://img.shields.io/nuget/v/YuckQi.Domain.svg)](https://www.nuget.org/packages/YuckQi.Domain) | Domain model bootstrapping. |

@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <Description>An implementation of YuckQi.Data for Oracle databases using Dapper.</Description>
+    <PackageTags>$(PackageTags);repository;data-access;sql;dapper;oracle</PackageTags>
     <Product>YuckQi.Data</Product>
   </PropertyGroup>
 

@@ -3,7 +3,7 @@ using System.Reflection;
 
 namespace YuckQi.Data.MemDb.Internal;
 
-internal static class ObjectCopier
+internal sealed class ObjectCopier
 {
     private static readonly Func<Object, Object> CloneMethod = typeof(Object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)?.CreateDelegate<Func<Object, Object>>() ?? throw new MissingMethodException(nameof(Object), "MemberwiseClone");
 
@@ -13,7 +13,7 @@ internal static class ObjectCopier
 
     private static readonly Type[] ShareableTypes = [typeof(String), typeof(Uri), typeof(Version), typeof(DBNull)];
 
-    public static T Copy<T>(T value)
+    public T Copy<T>(T value)
     {
         if (value is null)
             return value;

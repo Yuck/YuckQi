@@ -15,20 +15,20 @@ Provides handlers that operate over an `IDbTransaction` scope and send the SQL a
 - **`RecordSchema<TRecord>`** &ndash; resolves a record's table name, schema, selectable, insertable, updatable, key and generated-key properties, and its column and parameter names, for the `SqlGenerator`s, and rejects filter and sort names that are not mapped properties of the record. `RecordSchema<TRecord>.Default` is the one instance for each record type, built on first use and shared by the generators and handlers
 - **`RecordParameters<TRecord>`** &ndash; built from a `RecordSchema<TRecord>`, a `DbTypeMap` and a `ParameterNaming`, builds Dapper `DynamicParameters` for a record's insert, update and key values, a get-by-identifier key, and a generated key's output parameter; see [Record Values and Keys](#record-values-and-keys)
 - **`FilterCriteriaExtensions`** &ndash; builds Dapper `DynamicParameters` from `FilterCriteria`; `Contains` values are wrapped as `%value%` with `%`, `_`, and `\` escaped so they are literal. SQL Server's `SqlGenerator` also treats `[` as literal (a `LIKE` character-class wildcard on that dialect only)
-- **`FilterParameterNames`** / **`RecordSchema<TRecord>.GetParameterName`** &ndash; the parameter names shared by the parameter builders and the `SqlGenerator`s; use them in a custom `ISqlGenerator` so its SQL matches the bound parameters
-- **`DbTypeMap`** &ndash; the `DbType` each value's CLR type is bound as. Each database-specific package exposes its defaults as `DbTypes.Default`, which its `SqlGenerator` returns as `ISqlGenerator.DbTypeMap` and the handlers use by default; `With(type, dbType)` returns a copy with one entry changed, to pass to a handler's optional `dbTypeMap` constructor parameter
+- **`FilterParameterNames`** (`ForCriterion`, `ForElement`) / **`RecordSchema<TRecord>.GetParameterName`** &ndash; the parameter names shared by the parameter builders and the `SqlGenerator`s; use them in a custom `ISqlGenerator` so its SQL matches the bound parameters
+- **`DbTypeMap`** &ndash; the `DbType` each value's CLR type is bound as. Each database-specific package's `SqlGenerator` returns its defaults as `ISqlGenerator.DbTypeMap`, which the handlers use by default; `With(type, dbType)` returns a copy with one entry changed, to pass to a handler's optional `dbTypeMap` constructor parameter
 - **`IdentifierCasing`** &ndash; `Preserve` (default) or `Fold`, taken by the Oracle and PostgreSQL `SqlGenerator`s; see [Identifier Casing](#identifier-casing)
 - **`GeneratedKeyRetrieval`** &ndash; how an `ISqlGenerator`'s insert returns a generated key: `Scalar` (a result row, read with `ExecuteScalar`) or `OutputParameter` (named by `RecordSchema<TRecord>.GetParameterName`, as on Oracle)
 - **`ParameterNaming`** &ndash; how an `ISqlGenerator` names record parameters: `PropertyName` (`@DueOn`; MySQL, PostgreSQL and SQL Server) or `Ordinal` (`:c0`, `:c1`, by position among the record's mapped properties; Oracle, which rejects a bind variable named after a reserved word such as `Date` or `Level` with `ORA-01745`). The handlers pass it to `RecordParameters<TRecord>`, so the bound names match the SQL
 - **Mapping attributes** &ndash; `[Table]`, `[Column]`, `[Key]`, `[Required]` (on a key, or on the record class), `[NotMapped]`, `[IgnoreSelect]`, `[IgnoreInsert]`, `[IgnoreUpdate]`, `[ReadOnly]` and `[Editable]` in `YuckQi.Data.Sql.Dapper.Schema.Attributes`
 
-Database-specific packages (MySql, Oracle, PostgreSql, SqlServer) provide a concrete `SqlGenerator<TRecord>` and their default `DbTypes.Default`. Every handler takes the generator from the package you use as its first constructor argument, and binds values with the generator's `DbTypeMap` unless you pass a map as the second:
+Database-specific packages (MySql, Oracle, PostgreSql, SqlServer) provide a concrete `SqlGenerator<TRecord>`, whose `DbTypeMap` holds the package's defaults. Every handler takes the generator from the package you use as its first constructor argument, and binds values with the generator's `DbTypeMap` unless you pass a map as the second:
 
 ```csharp
 var retrieval = new RetrievalHandler<Order, OrderKey, IDbTransaction, OrderRecord>(new SqlGenerator<OrderRecord>(), mapper);
 var search = new SearchHandler<Order, OrderKey, IDbTransaction, OrderRecord>(new SqlGenerator<OrderRecord>(), mapper);
 var creation = new CreationHandler<Order, OrderKey, IDbTransaction, OrderRecord>(new SqlGenerator<OrderRecord>(), options, mapper);
-var ansiSearch = new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>(), DbTypes.Default.With(typeof(String), DbType.AnsiString));
+var ansiSearch = new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>(), new SqlGenerator<Customer>().DbTypeMap.With(typeof(String), DbType.AnsiString));
 ```
 
 ## Record Mapping
@@ -116,7 +116,7 @@ Each filter value is bound with the `DbType` its CLR type has in the handler's `
 | `Guid` | `Binary` | `Guid.ToByteArray()` |
 | `Boolean` | `Byte`, `Int16`, `Int32`, `Int64`, `Decimal` | `1` / `0` |
 
-Every other value is bound unchanged. Keys are bound the same way; written column values follow the narrower rule in [Record Values and Keys](#record-values-and-keys). To change one mapping, start from the provider's defaults: `new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>(), DbTypes.Default.With(typeof(String), DbType.AnsiString))`.
+Every other value is bound unchanged. Keys are bound the same way; written column values follow the narrower rule in [Record Values and Keys](#record-values-and-keys). To change one mapping, start from the provider's defaults: `new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>(), new SqlGenerator<Customer>().DbTypeMap.With(typeof(String), DbType.AnsiString))`.
 
 ### Identifier Casing
 
@@ -125,7 +125,7 @@ The generators quote every table, schema and column name, so the name must match
 - **`Preserve`** (default) &ndash; names are quoted as written: `"Customer"`, `"Name"`. Use it when the schema was created with quoted mixed-case names.
 - **`Fold`** &ndash; names are folded the way the database folds unquoted names (upper case on Oracle; on PostgreSQL, ASCII `A`&ndash;`Z` to lower case, leaving other characters as they are) and then quoted, so `"CUSTOMER"` / `"customer"`. Reserved words such as `Date` or `Level` still work as column names. Column aliases keep the property name, so Dapper maps the results as before.
 
-Folding applies to every table, schema and column name, including names from `[Table]` and `[Column]`, in every statement: filtered `Get`, `GetList`, `Search` and `Count`, get-by-identifier, insert, update and delete. It doesn't add word separators, so a `DisplayName` property becomes `DISPLAYNAME` / `displayname`; map snake_case columns with `[Column("display_name")]`. Pass the same generator to every handler for the record: `new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>(IdentifierCasing.Fold), DbTypes.Default)`.
+Folding applies to every table, schema and column name, including names from `[Table]` and `[Column]`, in every statement: filtered `Get`, `GetList`, `Search` and `Count`, get-by-identifier, insert, update and delete. It doesn't add word separators, so a `DisplayName` property becomes `DISPLAYNAME` / `displayname`; map snake_case columns with `[Column("display_name")]`. Pass the same generator to every handler for the record: `new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>(IdentifierCasing.Fold))`.
 
 SQL Server compares identifiers without regard to case under its default collations. MySQL compares column names without regard to case, but table names follow the server's `lower_case_table_names` setting, which is case-sensitive by default on Linux; give `[Table]` the stored name there. The SQL Server and MySQL generators always quote names as written.
 
@@ -136,6 +136,12 @@ SQL Server compares identifiers without regard to case under its default collati
 ### Search Ordering
 
 A search with no sort criteria orders by the record's key columns so pages don't repeat or skip rows. A record with no key pages in an undefined order: SQL Server orders by `(select null)`, since it rejects `OFFSET ... FETCH` without `ORDER BY`, and the other providers emit no `ORDER BY`. A search with sort criteria uses only those criteria; include a unique column, such as the key, as the last sort when the others can tie.
+
+Upgrading to 10.6.0:
+
+- `FilterParameterNames` is now an instance class: `FilterParameterNames.ForCriterion(i)` becomes `new FilterParameterNames().ForCriterion(i)`, and the same for `ForElement`. The names are unchanged.
+- `ISqlGenerator.DbTypeMap` is now a `DbTypeMap` instead of an `IReadOnlyDictionary<Type, DbType>`. A custom generator returns `new DbTypeMap(dictionary)`.
+- The database-specific packages no longer have a `DbTypes` class. Use the generator's `DbTypeMap` (`new SqlGenerator<TRecord>().DbTypeMap`) in place of `DbTypes.Default`.
 
 Upgrading to 10.5.0:
 

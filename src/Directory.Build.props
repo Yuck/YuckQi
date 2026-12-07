@@ -6,12 +6,19 @@
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/Yuck/YuckQi</PackageProjectUrl>
     <PackageReadmeFile>readme.md</PackageReadmeFile>
+    <PackageTags>yuckqi;ddd;domain-driven-design</PackageTags>
     <RepositoryType>git</RepositoryType>
     <RepositoryUrl>https://github.com/Yuck/YuckQi.git</RepositoryUrl>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>10.5.1</Version>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);RemoveDocumentationFromPackage</TargetsForTfmSpecificBuildOutput>
+    <Version>10.6.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <None Include="readme.md" Pack="true" PackagePath="\" />
   </ItemGroup>
+  <Target Name="RemoveDocumentationFromPackage">
+    <ItemGroup>
+      <DocumentationProjectOutputGroupOutput Remove="@(DocumentationProjectOutputGroupOutput)" />
+    </ItemGroup>
+  </Target>
 </Project>

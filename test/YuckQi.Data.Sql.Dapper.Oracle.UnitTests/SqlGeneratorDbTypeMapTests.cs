@@ -1,9 +1,10 @@
 using System.Data;
 using NUnit.Framework;
+using YuckQi.Data.Sql.Dapper.UnitTests.Models;
 
 namespace YuckQi.Data.Sql.Dapper.Oracle.UnitTests;
 
-public class DbTypesTests
+public class SqlGeneratorDbTypeMapTests
 {
     private static readonly TestCaseData[] Mappings =
     [
@@ -17,20 +18,20 @@ public class DbTypesTests
     ];
 
     [TestCaseSource(nameof(Mappings))]
-    public void Default_MapsType(Type type, DbType expected)
+    public void DbTypeMap_MapsType(Type type, DbType expected)
     {
-        Assert.That(DbTypes.Default[type], Is.EqualTo(expected));
+        Assert.That(new SqlGenerator<OrderRecord>().DbTypeMap[type], Is.EqualTo(expected));
     }
 
     [Test]
-    public void Default_DoesNotMapTimeOnly()
+    public void DbTypeMap_DoesNotMapTimeOnly()
     {
-        Assert.That(DbTypes.Default.ContainsKey(typeof(TimeOnly)), Is.False);
+        Assert.That(new SqlGenerator<OrderRecord>().DbTypeMap.ContainsKey(typeof(TimeOnly)), Is.False);
     }
 
     [Test]
-    public void Default_DoesNotUseDbTypesOdpNetCannotBind()
+    public void DbTypeMap_DoesNotUseDbTypesOdpNetCannotBind()
     {
-        Assert.That(DbTypes.Default.Values, Has.None.EqualTo(DbType.Boolean).And.None.EqualTo(DbType.Guid).And.None.EqualTo(DbType.DateTime2));
+        Assert.That(new SqlGenerator<OrderRecord>().DbTypeMap.Values, Has.None.EqualTo(DbType.Boolean).And.None.EqualTo(DbType.Guid).And.None.EqualTo(DbType.DateTime2));
     }
 }

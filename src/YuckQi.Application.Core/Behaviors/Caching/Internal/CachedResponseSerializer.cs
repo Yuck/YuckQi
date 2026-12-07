@@ -6,14 +6,22 @@ using YuckQi.Domain.Validation.Extensions;
 
 namespace YuckQi.Application.Core.Behaviors.Caching.Internal;
 
-internal static class CachedResponse
+internal sealed class CachedResponseSerializer<TResponse>
 {
     private const String TypePropertyName = "type";
     private const String ValuePropertyName = "value";
 
     private static readonly JsonSerializerOptions DefaultSerializerOptions = new JsonSerializerOptions().AddResultJsonConverters();
+    private static readonly String TypeName = typeof(TResponse).ToString();
 
-    public static Boolean HasValidationErrors<TResponse>(TResponse response)
+    private readonly JsonSerializerOptions _options;
+
+    public CachedResponseSerializer(JsonSerializerOptions? options)
+    {
+        _options = options ?? DefaultSerializerOptions;
+    }
+
+    public Boolean HasValidationErrors(TResponse response)
     {
         if (response is not IHasValidationResults { ValidationResults: { } results })
             return false;
@@ -21,7 +29,7 @@ internal static class CachedResponse
         return results.Any(t => t is not null && ! t.IsValid);
     }
 
-    public static Boolean TryDeserialize<TResponse>(Byte[] bytes, JsonSerializerOptions? options, [MaybeNullWhen(false)] out TResponse response)
+    public Boolean TryDeserialize(Byte[] bytes, [MaybeNullWhen(false)] out TResponse response)
     {
         response = default;
 
@@ -34,12 +42,12 @@ internal static class CachedResponse
             return false;
         if (type.ValueKind != JsonValueKind.String)
             return false;
-        if (! String.Equals(type.GetString(), GetTypeName<TResponse>(), StringComparison.Ordinal))
+        if (! String.Equals(type.GetString(), TypeName, StringComparison.Ordinal))
             return false;
         if (! root.TryGetProperty(ValuePropertyName, out var value))
             return false;
 
-        var result = value.Deserialize<TResponse>(GetSerializerOptions(options));
+        var result = value.Deserialize<TResponse>(_options);
         if (result is null)
             return false;
 
@@ -48,40 +56,26 @@ internal static class CachedResponse
         return true;
     }
 
-    public static Boolean TrySerialize<TResponse>(TResponse response, JsonSerializerOptions? options, [NotNullWhen(true)] out Byte[]? bytes)
+    public Boolean TrySerialize(TResponse response, [NotNullWhen(true)] out Byte[]? bytes)
     {
         bytes = null;
 
         if (response is null)
             return false;
 
-        var resolved = GetSerializerOptions(options);
-        var value = JsonSerializer.SerializeToUtf8Bytes(response, resolved);
-        if (! IsSameJson(value, JsonSerializer.SerializeToUtf8Bytes(response, response.GetType(), resolved)))
+        var value = JsonSerializer.SerializeToUtf8Bytes(response, _options);
+        if (! IsSameJson(value, JsonSerializer.SerializeToUtf8Bytes(response, response.GetType(), _options)))
             return false;
 
-        var copy = JsonSerializer.Deserialize<TResponse>(value, resolved);
+        var copy = JsonSerializer.Deserialize<TResponse>(value, _options);
         if (copy is null)
             return false;
-        if (! IsSameJson(value, JsonSerializer.SerializeToUtf8Bytes(copy, resolved)))
+        if (! IsSameJson(value, JsonSerializer.SerializeToUtf8Bytes(copy, _options)))
             return false;
 
-        bytes = Wrap<TResponse>(value);
+        bytes = Wrap(value);
 
         return true;
-    }
-
-    private static JsonSerializerOptions GetSerializerOptions(JsonSerializerOptions? options)
-    {
-        if (options is null)
-            return DefaultSerializerOptions;
-
-        return options;
-    }
-
-    private static String GetTypeName<TResponse>()
-    {
-        return typeof(TResponse).ToString();
     }
 
     private static Boolean IsSameJson(Byte[] expected, Byte[] actual)
@@ -89,14 +83,14 @@ internal static class CachedResponse
         return expected.AsSpan().SequenceEqual(actual);
     }
 
-    private static Byte[] Wrap<TResponse>(Byte[] value)
+    private static Byte[] Wrap(Byte[] value)
     {
         var buffer = new ArrayBufferWriter<Byte>();
 
         using (var writer = new Utf8JsonWriter(buffer))
         {
             writer.WriteStartObject();
-            writer.WriteString(TypePropertyName, GetTypeName<TResponse>());
+            writer.WriteString(TypePropertyName, TypeName);
             writer.WritePropertyName(ValuePropertyName);
             writer.WriteRawValue(value, true);
             writer.WriteEndObject();

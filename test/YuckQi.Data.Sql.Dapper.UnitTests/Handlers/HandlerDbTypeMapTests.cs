@@ -5,6 +5,7 @@ using YuckQi.Data.Filtering;
 using YuckQi.Data.Handlers.Write.Options;
 using YuckQi.Data.Sorting;
 using YuckQi.Data.Sql.Dapper.Abstract.Interfaces;
+using YuckQi.Data.Sql.Dapper.Filtering;
 using YuckQi.Data.Sql.Dapper.Handlers.Read;
 using YuckQi.Data.Sql.Dapper.Handlers.Write;
 using YuckQi.Data.Sql.Dapper.Schema;
@@ -250,7 +251,7 @@ public class HandlerDbTypeMapTests
     {
         var generator = new Mock<ISqlGenerator>();
 
-        generator.Setup(t => t.DbTypeMap).Returns(GeneratorMap);
+        generator.Setup(t => t.DbTypeMap).Returns(new DbTypeMap(GeneratorMap));
         generator.Setup(t => t.GenerateCountQuery(It.IsAny<IReadOnlyCollection<FilterCriteria>>())).Returns("count");
         generator.Setup(t => t.GenerateDeleteCommand()).Returns("delete");
         generator.Setup(t => t.GenerateGetByKeyQuery()).Returns("get by key");

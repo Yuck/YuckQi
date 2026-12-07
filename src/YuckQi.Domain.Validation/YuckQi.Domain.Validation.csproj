@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <Description>A .NET library providing domain validation fundamentals.</Description>
+    <PackageTags>$(PackageTags);validation;result;fluentvalidation</PackageTags>
     <Product>YuckQi.Domain</Product>
   </PropertyGroup>
 

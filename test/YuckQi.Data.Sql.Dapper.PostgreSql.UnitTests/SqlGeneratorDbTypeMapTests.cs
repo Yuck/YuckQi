@@ -1,9 +1,10 @@
 using System.Data;
 using NUnit.Framework;
+using YuckQi.Data.Sql.Dapper.UnitTests.Models;
 
 namespace YuckQi.Data.Sql.Dapper.PostgreSql.UnitTests;
 
-public class DbTypesTests
+public class SqlGeneratorDbTypeMapTests
 {
     private static readonly TestCaseData[] Mappings =
     [
@@ -14,8 +15,8 @@ public class DbTypesTests
     ];
 
     [TestCaseSource(nameof(Mappings))]
-    public void Default_MapsType(Type type, DbType expected)
+    public void DbTypeMap_MapsType(Type type, DbType expected)
     {
-        Assert.That(DbTypes.Default[type], Is.EqualTo(expected));
+        Assert.That(new SqlGenerator<OrderRecord>().DbTypeMap[type], Is.EqualTo(expected));
     }
 }

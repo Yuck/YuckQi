@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <Description>A .NET library for bootstrapping a domain application project.</Description>
+    <PackageTags>$(PackageTags);mediator;cqrs;pipeline;caching;validation;fluentvalidation</PackageTags>
     <Product>YuckQi.Application</Product>
   </PropertyGroup>
 

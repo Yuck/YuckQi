@@ -13,9 +13,28 @@ namespace YuckQi.Data.Sql.Dapper.Oracle;
 
 public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Preserve) : ISqlGenerator
 {
+    private static readonly DbTypeMap DefaultDbTypeMap = new(new Dictionary<Type, DbType>
+    {
+        { typeof(Boolean), DbType.Int16 },
+        { typeof(Byte), DbType.Byte },
+        { typeof(Byte[]), DbType.Binary },
+        { typeof(DateOnly), DbType.Date },
+        { typeof(DateTime), DbType.DateTime },
+        { typeof(DateTimeOffset), DbType.DateTimeOffset },
+        { typeof(Decimal), DbType.Decimal },
+        { typeof(Double), DbType.Double },
+        { typeof(Guid), DbType.Binary },
+        { typeof(Int16), DbType.Int16 },
+        { typeof(Int32), DbType.Int32 },
+        { typeof(Int64), DbType.Int64 },
+        { typeof(Single), DbType.Single },
+        { typeof(String), DbType.AnsiString }
+    });
+
+    private static readonly FilterParameterNames ParameterNames = new();
     private readonly RecordSchema<TRecord> _schema = RecordSchema<TRecord>.Default;
 
-    public IReadOnlyDictionary<Type, DbType> DbTypeMap => DbTypes.Default;
+    public DbTypeMap DbTypeMap => DefaultDbTypeMap;
 
     public GeneratedKeyRetrieval GeneratedKeyRetrieval => GeneratedKeyRetrieval.OutputParameter;
 
@@ -163,7 +182,7 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
             return BuildInSql(column, criteria.GetInValues(), index);
 
         var comparison = BuildComparison(criteria.Value, criteria.Operation);
-        var parameter = criteria.Value is not null ? BuildParameterSql(FilterParameterNames.ForCriterion(index)) : "null";
+        var parameter = criteria.Value is not null ? BuildParameterSql(ParameterNames.ForCriterion(index)) : "null";
 
         if (criteria.Operation == FilterOperation.Contains)
             return $"(lower({column}) {comparison} lower({parameter}) escape '\\')";
@@ -178,7 +197,7 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
 
     private static String BuildInSql(String column, IReadOnlyList<Object?> values, Int32 index)
     {
-        var parameters = values.Select((value, i) => value is not null ? BuildParameterSql(FilterParameterNames.ForElement(index, i)) : null).OfType<String>().ToArray();
+        var parameters = values.Select((value, i) => value is not null ? BuildParameterSql(ParameterNames.ForElement(index, i)) : null).OfType<String>().ToArray();
         var set = parameters.Length != 0 ? String.Join(",", parameters) : "null";
 
         if (parameters.Length == values.Count)

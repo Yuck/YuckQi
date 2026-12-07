@@ -17,6 +17,22 @@ public sealed class RecordSchema<TRecord>
     private readonly MappedColumn[] _mappedColumns;
     private readonly PropertyInfo[] _mappedProperties;
 
+    public static RecordSchema<TRecord> Default { get; } = new();
+
+    public PropertyInfo? GeneratedKeyProperty { get; }
+
+    public IReadOnlyList<PropertyInfo> InsertableProperties { get; }
+
+    public IReadOnlyList<PropertyInfo> KeyProperties => _keys;
+
+    public String? SchemaName { get; }
+
+    public IReadOnlyList<PropertyInfo> SelectableProperties { get; }
+
+    public String TableName { get; }
+
+    public IReadOnlyList<PropertyInfo> UpdatableProperties { get; }
+
     private RecordSchema()
     {
         var table = FindAttribute(typeof(TRecord), typeof(TableAttribute));
@@ -41,22 +57,6 @@ public sealed class RecordSchema<TRecord>
         TableName = NullIfBlank(GetAttributeText(table, nameof(TableAttribute.Name))) ?? typeof(TRecord).Name;
         UpdatableProperties = _mappedProperties.Where(t => ! _keys.Contains(t) && ! IsAttributeDefined(t, typeof(IgnoreUpdateAttribute)) && IsWritable(t)).ToArray();
     }
-
-    public static RecordSchema<TRecord> Default { get; } = new();
-
-    public PropertyInfo? GeneratedKeyProperty { get; }
-
-    public IReadOnlyList<PropertyInfo> InsertableProperties { get; }
-
-    public IReadOnlyList<PropertyInfo> KeyProperties => _keys;
-
-    public String? SchemaName { get; }
-
-    public IReadOnlyList<PropertyInfo> SelectableProperties { get; }
-
-    public String TableName { get; }
-
-    public IReadOnlyList<PropertyInfo> UpdatableProperties { get; }
 
     public String GetColumnName(PropertyInfo property)
     {
@@ -188,6 +188,18 @@ public sealed class RecordSchema<TRecord>
         return matches.Length == 1 ? matches[0].Property : null;
     }
 
+    private PropertyInfo? GetAssignableKey()
+    {
+        if (_keys.Length != 1 || GeneratedKeyProperty is not null)
+            return null;
+
+        var key = _keys[0];
+        if (key.SetMethod is null || ! IsWritable(key))
+            return null;
+
+        return GetKeyValueType(key) == typeof(Guid) ? key : null;
+    }
+
     private static Boolean? GetAttributeBoolean(Attribute? attribute, String propertyName)
     {
         return attribute?.GetType().GetProperty(propertyName)?.GetValue(attribute) as Boolean?;
@@ -204,18 +216,6 @@ public sealed class RecordSchema<TRecord>
         var names = constructors.SelectMany(t => t.GetParameters()).Select(t => t.Name).OfType<String>();
 
         return names.ToHashSet(StringComparer.OrdinalIgnoreCase);
-    }
-
-    private PropertyInfo? GetAssignableKey()
-    {
-        if (_keys.Length != 1 || GeneratedKeyProperty is not null)
-            return null;
-
-        var key = _keys[0];
-        if (key.SetMethod is null || ! IsWritable(key))
-            return null;
-
-        return GetKeyValueType(key) == typeof(Guid) ? key : null;
     }
 
     private PropertyInfo? GetGeneratedKey()

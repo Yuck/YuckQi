@@ -2,8 +2,6 @@ namespace YuckQi.Domain.Validation;
 
 public record ResultDetail
 {
-    public static ResultDetail NotFound<T, TIdentifier>(TIdentifier identifier, String? message = null) where TIdentifier : IEquatable<TIdentifier> => new (ResultMessage.NotFound<T, TIdentifier>(identifier, message), ResultCode.NotFound);
-
     public ResultCode? Code { get; }
     public ResultMessage Message { get; }
     public String? Property { get; }
@@ -18,4 +16,6 @@ public record ResultDetail
     }
 
     public ResultDetail(String? message, ResultCode? code = null, String? property = null, ResultType type = ResultType.Error) : this((ResultMessage?) message, code, property, type) { }
+
+    public static ResultDetail NotFound<T, TIdentifier>(TIdentifier identifier, String? message = null) where TIdentifier : IEquatable<TIdentifier> => new (ResultMessage.NotFound<T, TIdentifier>(identifier, message), ResultCode.NotFound);
 }

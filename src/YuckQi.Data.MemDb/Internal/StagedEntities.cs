@@ -9,6 +9,8 @@ internal sealed class StagedEntities<TIdentifier, TDomainEntity> : IStagedEntiti
     private Dictionary<TIdentifier, TDomainEntity> _snapshot;
     private readonly ConcurrentDictionary<TIdentifier, TDomainEntity> _store;
 
+    public ConcurrentDictionary<TIdentifier, TDomainEntity> Entities { get; }
+
     public StagedEntities(ConcurrentDictionary<TIdentifier, TDomainEntity> store)
     {
         _store = store;
@@ -16,8 +18,6 @@ internal sealed class StagedEntities<TIdentifier, TDomainEntity> : IStagedEntiti
 
         Entities = new ConcurrentDictionary<TIdentifier, TDomainEntity>(_snapshot, store.Comparer);
     }
-
-    public ConcurrentDictionary<TIdentifier, TDomainEntity> Entities { get; }
 
     public void Apply()
     {

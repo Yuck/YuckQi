@@ -7,6 +7,8 @@ namespace YuckQi.Data.Sql.Dapper.Filtering.Extensions;
 
 public static class FilterCriteriaExtensions
 {
+    private static readonly FilterParameterNames ParameterNames = new();
+
     private const String LikeEscapeCharacter = "\\";
 
     public static IReadOnlyList<Object?> GetInValues(this FilterCriteria parameter)
@@ -44,12 +46,12 @@ public static class FilterCriteriaExtensions
                     if (values[i] is null)
                         continue;
 
-                    map.Add(result, FilterParameterNames.ForElement(index, i), values[i]);
+                    map.Add(result, ParameterNames.ForElement(index, i), values[i]);
                 }
             }
             else
             {
-                map.Add(result, FilterParameterNames.ForCriterion(index), GetBoundValue(parameter));
+                map.Add(result, ParameterNames.ForCriterion(index), GetBoundValue(parameter));
             }
 
             index++;

@@ -14,6 +14,8 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDiction
 {
     private readonly StringComparison _containsComparison = Enum.IsDefined(containsComparison) ? containsComparison : throw new ArgumentOutOfRangeException(nameof(containsComparison));
 
+    private readonly ObjectCopier _copier = new();
+
     private CompiledFilter<TDomainEntity>? _pending;
 
     public SearchHandler(ConcurrentDictionary<TIdentifier, TDomainEntity> entities) : this(entities, StringComparison.OrdinalIgnoreCase) { }
@@ -40,7 +42,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDiction
 
         Volatile.Write(ref _pending, filter);
 
-        return [.. paged.Select(t => ObjectCopier.Copy(t))];
+        return [.. paged.Select(t => _copier.Copy(t))];
     }
 
     protected override Task<IReadOnlyCollection<TDomainEntity>> DoSearch(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope, CancellationToken cancellationToken)

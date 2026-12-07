@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <Description>An implementation of YuckQi.Data for Amazon DynamoDB databases.</Description>
+    <PackageTags>$(PackageTags);repository;data-access;dynamodb;aws;nosql</PackageTags>
     <Product>YuckQi.Data</Product>
   </PropertyGroup>
 

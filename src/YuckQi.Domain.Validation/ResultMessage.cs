@@ -4,8 +4,6 @@ namespace YuckQi.Domain.Validation;
 
 public record ResultMessage
 {
-    public static ResultMessage NotFound<T, TIdentifier>(TIdentifier identifier, String? message = null) where TIdentifier : IEquatable<TIdentifier> => new (message ?? $"'{typeof(T).Name}' '{identifier}' could not be found.");
-
     private readonly String _message;
 
     [return: NotNullIfNotNull(nameof(message))]
@@ -22,6 +20,8 @@ public record ResultMessage
 
         _message = message;
     }
+
+    public static ResultMessage NotFound<T, TIdentifier>(TIdentifier identifier, String? message = null) where TIdentifier : IEquatable<TIdentifier> => new (message ?? $"'{typeof(T).Name}' '{identifier}' could not be found.");
 
     public override String ToString() => _message;
 }

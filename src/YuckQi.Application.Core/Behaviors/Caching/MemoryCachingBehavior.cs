@@ -16,13 +16,14 @@ public class MemoryCachingBehavior<TRequest, TResponse>(IMemoryCache cache, IOpt
         var type = typeof(TRequest).Name;
         var key = (String) request.CacheKey;
         var settings = configuration.Value;
+        var serializer = new CachedResponseSerializer<TResponse>(settings.SerializerOptions);
         var storageKey = default(CacheStorageKey);
 
         try
         {
             storageKey = await new MemoryCacheGeneration(cache).GetStorageKeyAsync(key, cancellationToken);
 
-            if (storageKey is { IsNew: false } && cache.TryGetValue(storageKey.Value, out var cached) && cached is Byte[] bytes && CachedResponse.TryDeserialize<TResponse>(bytes, settings.SerializerOptions, out var result))
+            if (storageKey is { IsNew: false } && cache.TryGetValue(storageKey.Value, out var cached) && cached is Byte[] bytes && serializer.TryDeserialize(bytes, out var result))
             {
                 logger.LogInformation("Memory cache hit for '{type}' with key '{key}' ({elapsed:g} elapsed).", type, key, stopwatch.Elapsed);
 
@@ -40,7 +41,7 @@ public class MemoryCachingBehavior<TRequest, TResponse>(IMemoryCache cache, IOpt
         if (response is null)
             return response;
 
-        if (CachedResponse.HasValidationErrors(response))
+        if (serializer.HasValidationErrors(response))
         {
             logger.LogInformation("Memory cache set skipped for '{type}' with key '{key}' because the response has validation errors ({elapsed:g} elapsed).", type, key, stopwatch.Elapsed);
 
@@ -63,7 +64,7 @@ public class MemoryCachingBehavior<TRequest, TResponse>(IMemoryCache cache, IOpt
 
         try
         {
-            if (! CachedResponse.TrySerialize(response, settings.SerializerOptions, out var bytes))
+            if (! serializer.TrySerialize(response, out var bytes))
             {
                 logger.LogWarning("Memory cache set skipped for '{type}' with key '{key}' because '{response}' does not round-trip through System.Text.Json ({elapsed:g} elapsed).", type, key, typeof(TResponse).Name, stopwatch.Elapsed);
 

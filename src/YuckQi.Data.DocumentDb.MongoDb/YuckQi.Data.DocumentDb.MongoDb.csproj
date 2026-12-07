@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <Description>An implementation of YuckQi.Data for MongoDB databases.</Description>
+    <PackageTags>$(PackageTags);repository;data-access;mongodb;nosql</PackageTags>
     <Product>YuckQi.Data</Product>
   </PropertyGroup>
 

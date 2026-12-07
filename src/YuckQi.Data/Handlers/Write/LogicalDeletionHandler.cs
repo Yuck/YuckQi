@@ -4,13 +4,11 @@ using YuckQi.Domain.Entities.Abstract.Interfaces;
 
 namespace YuckQi.Data.Handlers.Write;
 
-public class LogicalDeletionHandler<TDomainEntity, TIdentifier, TScope>(IRevisionHandler<TDomainEntity, TIdentifier, TScope> reviser) : LogicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TDomainEntity>(reviser) where TDomainEntity : IDomainEntity<TIdentifier>, IDeletionMoment, IRevisionMoment where TIdentifier : IEquatable<TIdentifier>;
-
-public class LogicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TData> : ILogicalDeletionHandler<TDomainEntity, TIdentifier, TScope?> where TDomainEntity : IDomainEntity<TIdentifier>, IDeletionMoment, IRevisionMoment where TIdentifier : IEquatable<TIdentifier>
+public class LogicalDeletionHandler<TDomainEntity, TIdentifier, TScope> : ILogicalDeletionHandler<TDomainEntity, TIdentifier, TScope?> where TDomainEntity : IDomainEntity<TIdentifier>, IDeletionMoment, IRevisionMoment where TIdentifier : IEquatable<TIdentifier>
 {
-    private readonly IRevisionHandler<TDomainEntity, TIdentifier, TScope> _reviser;
+    private readonly IRevisionHandler<TDomainEntity, TIdentifier, TScope?> _reviser;
 
-    public LogicalDeletionHandler(IRevisionHandler<TDomainEntity, TIdentifier, TScope> reviser)
+    public LogicalDeletionHandler(IRevisionHandler<TDomainEntity, TIdentifier, TScope?> reviser)
     {
         ArgumentNullException.ThrowIfNull(reviser);
 

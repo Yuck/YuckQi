@@ -68,12 +68,6 @@ internal sealed class MemoryCacheGeneration(IMemoryCache cache) : CacheGeneratio
         return options;
     }
 
-    private static void OnTokenEvicted(Object key, Object? value, EvictionReason reason, Object? state)
-    {
-        if (value is MemoryCacheGenerationToken token)
-            token.Expire();
-    }
-
     private MemoryCacheGenerationToken? GetToken(String generationKey)
     {
         if (! cache.TryGetValue(generationKey, out var value))
@@ -82,5 +76,11 @@ internal sealed class MemoryCacheGeneration(IMemoryCache cache) : CacheGeneratio
             return null;
 
         return token;
+    }
+
+    private static void OnTokenEvicted(Object key, Object? value, EvictionReason reason, Object? state)
+    {
+        if (value is MemoryCacheGenerationToken token)
+            token.Expire();
     }
 }

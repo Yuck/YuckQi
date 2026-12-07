@@ -10,6 +10,8 @@ namespace YuckQi.Data.MemDb.Handlers.Write;
 
 public class RevisionHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDictionary<TIdentifier, TDomainEntity> entities, RevisionOptions? options = null) : RevisionHandlerBase<TDomainEntity, TIdentifier, TScope?>(options) where TDomainEntity : IDomainEntity<TIdentifier>, IRevisionMoment where TIdentifier : IEquatable<TIdentifier>
 {
+    private readonly ObjectCopier _copier = new();
+
     protected override Boolean DoRevise(TDomainEntity entity, TScope? scope)
     {
         if (entity.Identifier is null)
@@ -18,7 +20,7 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDicti
         if (! entities.TryGetValue(entity.Identifier, out var current))
             throw new RevisionException<TDomainEntity, TIdentifier>(entity.Identifier);
 
-        return entities.TryUpdate(entity.Identifier, ObjectCopier.Copy(entity), current);
+        return entities.TryUpdate(entity.Identifier, _copier.Copy(entity), current);
     }
 
     protected override Task<Boolean> DoRevise(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)

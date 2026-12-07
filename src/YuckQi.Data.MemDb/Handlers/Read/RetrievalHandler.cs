@@ -11,6 +11,8 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDict
 {
     private readonly StringComparison _containsComparison = Enum.IsDefined(containsComparison) ? containsComparison : throw new ArgumentOutOfRangeException(nameof(containsComparison));
 
+    private readonly ObjectCopier _copier = new();
+
     public RetrievalHandler(ConcurrentDictionary<TIdentifier, TDomainEntity> entities) : this(entities, StringComparison.OrdinalIgnoreCase) { }
 
     protected override TDomainEntity? DoGet(TIdentifier identifier, TScope? scope)
@@ -18,7 +20,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDict
         if (! entities.TryGetValue(identifier, out var entity))
             return default;
 
-        return ObjectCopier.Copy(entity);
+        return _copier.Copy(entity);
     }
 
     protected override Task<TDomainEntity?> DoGet(TIdentifier identifier, TScope? scope, CancellationToken cancellationToken)
@@ -31,7 +33,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDict
         var predicate = parameters.ToPredicate<TDomainEntity>(_containsComparison);
         var entity = entities.Values.SingleOrDefault(predicate);
 
-        return ObjectCopier.Copy(entity);
+        return _copier.Copy(entity);
     }
 
     protected override Task<TDomainEntity?> DoGet(IReadOnlyCollection<FilterCriteria> parameters, TScope? scope, CancellationToken cancellationToken)
@@ -43,11 +45,11 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDict
     {
         var values = entities.Values;
         if (parameters is null)
-            return [.. values.Select(t => ObjectCopier.Copy(t))];
+            return [.. values.Select(t => _copier.Copy(t))];
 
         var predicate = parameters.ToPredicate<TDomainEntity>(_containsComparison);
 
-        return [.. values.Where(predicate).Select(t => ObjectCopier.Copy(t))];
+        return [.. values.Where(predicate).Select(t => _copier.Copy(t))];
     }
 
     protected override Task<IReadOnlyCollection<TDomainEntity>> DoGetList(IReadOnlyCollection<FilterCriteria>? parameters, TScope? scope, CancellationToken cancellationToken)

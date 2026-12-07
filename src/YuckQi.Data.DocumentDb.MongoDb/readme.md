@@ -65,6 +65,8 @@ Upgrading to 10.5.0:
 ## Dependencies
 
 - [MongoDB.Driver](https://www.nuget.org/packages/MongoDB.Driver)
+- [SharpCompress](https://www.nuget.org/packages/SharpCompress)
+- [Snappier](https://www.nuget.org/packages/Snappier)
 - [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data)
 
 ## Installation

@@ -4,6 +4,7 @@ using NUnit.Framework;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Sorting;
 using YuckQi.Data.Sql.Dapper.Abstract.Interfaces;
+using YuckQi.Data.Sql.Dapper.Filtering;
 using YuckQi.Data.Sql.Dapper.Handlers.Read;
 using YuckQi.Data.Sql.Dapper.UnitTests.Fakes;
 using YuckQi.Data.Sql.Dapper.UnitTests.Models;
@@ -113,7 +114,7 @@ public class FilteredReadCommandTests
     {
         var generator = new Mock<ISqlGenerator>();
 
-        generator.Setup(t => t.DbTypeMap).Returns(new Dictionary<Type, DbType>());
+        generator.Setup(t => t.DbTypeMap).Returns(new DbTypeMap(new Dictionary<Type, DbType>()));
         generator.Setup(t => t.GenerateCountQuery(It.IsAny<IReadOnlyCollection<FilterCriteria>>())).Returns(CountQuery);
         generator.Setup(t => t.GenerateGetQuery(It.IsAny<IReadOnlyCollection<FilterCriteria>?>())).Returns(GetQuery);
         generator.Setup(t => t.GenerateSearchQuery(It.IsAny<IReadOnlyCollection<FilterCriteria>>(), It.IsAny<IPage>(), It.IsAny<IReadOnlyList<SortCriteria>>())).Returns(SearchQuery);

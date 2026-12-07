@@ -4,9 +4,7 @@ using YuckQi.Domain.Entities.Abstract.Interfaces;
 
 namespace YuckQi.Data.Handlers.Write;
 
-public class ActivationHandler<TDomainEntity, TIdentifier, TScope>(IRevisionHandler<TDomainEntity, TIdentifier, TScope?> reviser) : ActivationHandler<TDomainEntity, TIdentifier, TScope, TDomainEntity>(reviser) where TDomainEntity : IDomainEntity<TIdentifier>, IActivationMoment, IRevisionMoment where TIdentifier : IEquatable<TIdentifier>;
-
-public class ActivationHandler<TDomainEntity, TIdentifier, TScope, TData> : IActivationHandler<TDomainEntity, TIdentifier, TScope?> where TDomainEntity : IDomainEntity<TIdentifier>, IActivationMoment, IRevisionMoment where TIdentifier : IEquatable<TIdentifier>
+public class ActivationHandler<TDomainEntity, TIdentifier, TScope> : IActivationHandler<TDomainEntity, TIdentifier, TScope?> where TDomainEntity : IDomainEntity<TIdentifier>, IActivationMoment, IRevisionMoment where TIdentifier : IEquatable<TIdentifier>
 {
     private readonly IRevisionHandler<TDomainEntity, TIdentifier, TScope?> _reviser;
 

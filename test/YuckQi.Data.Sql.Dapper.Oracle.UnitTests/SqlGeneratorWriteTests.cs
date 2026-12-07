@@ -233,9 +233,12 @@ public class SqlGeneratorWriteTests
     }
 
     [Test]
-    public void DbTypeMap_IsProviderDefault()
+    public void DbTypeMap_IsSharedAcrossInstances()
     {
-        Assert.That(new SqlGenerator<OrderRecord>().DbTypeMap, Is.SameAs(DbTypes.Default));
+        var first = new SqlGenerator<OrderRecord>();
+        var second = new SqlGenerator<OrderRecord>();
+
+        Assert.That(second.DbTypeMap, Is.SameAs(first.DbTypeMap));
     }
 
     [Test]

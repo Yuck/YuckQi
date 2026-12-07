@@ -63,8 +63,13 @@ builder.Services.ConfigureHttpJsonOptions(t => t.SerializerOptions.AddResultJson
 - **`ResultCodeJsonConverter`** / **`ResultMessageJsonConverter`** &ndash; write `ResultCode` and `ResultMessage` as plain strings and read them back
 - **`ResultDetailJsonConverter`** &ndash; writes a `ResultDetail` in the `ApiResultDetail` shape (`Code`, `Message`, `Property`, `Type`) and reads it back; a missing `Message` becomes an empty `ResultMessage`
 - **`ResultJsonConverter`** / **`ResultJsonConverter<T>`** / **`ResultJsonConverterFactory`** (in `JsonConverters.Factories`) &ndash; write a `Result` as `Detail` and `IsValid`, and a `Result<T>` as `Content`, `Detail`, and `IsValid`, and read them back through their constructors; `IsValid` is recomputed from `Detail` on read, and a `null` entry in `Detail` throws `JsonException`
+- **`ResultJsonConverterBase<TValue>`** (in `JsonConverters.Abstract`) &ndash; the shared base class of `ResultDetailJsonConverter`, `ResultJsonConverter` and `ResultJsonConverter<T>`; it cannot be derived from outside this package
 - The converters honor the serializer's naming policy, case-insensitive matching, ignore conditions, unmapped member handling, and converters registered for `String`, `ResultType` (such as `JsonStringEnumConverter`), and `T`
 - The converters work with source-generated `JsonSerializerContext` metadata and need no reflection; include the result types in the context, for example `[JsonSerializable(typeof(Result<Order>))]`
+
+Upgrading to 10.6.0:
+
+- `ResultDetailJsonConverter`, `ResultJsonConverter` and `ResultJsonConverter<T>` now derive from the new `ResultJsonConverterBase<TValue>` instead of directly from `JsonConverter<TValue>`. Their behavior is unchanged.
 
 Upgrading to 10.5.0:
 

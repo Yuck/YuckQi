@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <Description>An implementation of YuckQi.Data for SQL databases using Entity Framework.</Description>
+    <PackageTags>$(PackageTags);repository;data-access;sql;entity-framework;efcore</PackageTags>
     <Product>YuckQi.Data</Product>
   </PropertyGroup>
 

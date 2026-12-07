@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <Description>Mapping abstractions for an object-to-object mapper.</Description>
+    <PackageTags>$(PackageTags);mapping;mapper</PackageTags>
     <Product>YuckQi.Extensions.Mapping</Product>
   </PropertyGroup>
 
