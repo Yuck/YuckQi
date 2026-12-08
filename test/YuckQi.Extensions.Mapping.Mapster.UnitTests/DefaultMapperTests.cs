@@ -1,4 +1,5 @@
 using Mapster;
+using MapsterMapper;
 using NUnit.Framework;
 
 namespace YuckQi.Extensions.Mapping.Mapster.UnitTests;
@@ -534,5 +535,23 @@ public class DefaultMapperTests
         var source = new SourceType { Id = 1, Name = "A" };
 
         Assert.That(() => mapper.MapOrNull<SourceType, DestinationType>(source), Throws.InvalidOperationException);
+    }
+
+    [Test]
+    public void FromMapper_UsesProvidedMapper()
+    {
+        var configuration = new TypeAdapterConfig();
+        configuration.NewConfig<SourceType, DestinationType>().Map(t => t.Name, t => t.Name + "!");
+        var mapper = DefaultMapper.FromMapper(new Mapper(configuration));
+
+        var result = mapper.Map<SourceType, DestinationType>(new SourceType { Id = 1, Name = "A" });
+
+        Assert.That(result.Name, Is.EqualTo("A!"));
+    }
+
+    [Test]
+    public void FromMapper_WithNullMapper_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => DefaultMapper.FromMapper(null!));
     }
 }

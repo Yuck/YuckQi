@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Data;
+using System.Globalization;
 using Dapper;
 using YuckQi.Data.Filtering;
 
@@ -49,7 +50,7 @@ public static class FilterCriteriaExtensions
                     map.Add(result, ParameterNames.ForElement(index, i), values[i]);
                 }
             }
-            else
+            else if (parameter.Value is not null || parameter.Operation == FilterOperation.Contains)
             {
                 map.Add(result, ParameterNames.ForCriterion(index), GetBoundValue(parameter));
             }
@@ -68,7 +69,7 @@ public static class FilterCriteriaExtensions
         if (parameter.Value is null)
             throw new ArgumentException($"{nameof(parameter.Value)} is required for {nameof(FilterOperation.Contains)}.");
 
-        var text = Convert.ToString(parameter.Value) ?? String.Empty;
+        var text = Convert.ToString(parameter.Value, CultureInfo.InvariantCulture) ?? String.Empty;
         var escaped = text.Replace(LikeEscapeCharacter, LikeEscapeCharacter + LikeEscapeCharacter, StringComparison.Ordinal)
                           .Replace("%", LikeEscapeCharacter + "%", StringComparison.Ordinal)
                           .Replace("_", LikeEscapeCharacter + "_", StringComparison.Ordinal);

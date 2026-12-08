@@ -78,7 +78,7 @@ public static class FilterCriteriaExtensions
         if (parameter.Operation != FilterOperation.In)
             return [ToEntry(parameter.FieldName, parameter.Value, conversion)];
 
-        if (parameter.Value is not IEnumerable values || parameter.Value is String)
+        if (parameter.Value is not IEnumerable values || parameter.Value is String or Byte[])
             throw new ArgumentException($"The filter on '{parameter.FieldName}' uses {nameof(FilterOperation.In)} and needs a collection of values.", nameof(parameter));
 
         var entries = values.Cast<Object?>().Select(t => ToEntry(parameter.FieldName, t, conversion)).ToArray();

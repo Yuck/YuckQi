@@ -1,7 +1,11 @@
+using System.Net;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
+using MongoDB.Driver.Core.Clusters;
+using MongoDB.Driver.Core.Connections;
+using MongoDB.Driver.Core.Servers;
 using Moq;
 using NUnit.Framework;
 using YuckQi.Data.DocumentDb.MongoDb.Attributes;
@@ -271,6 +275,54 @@ public class CreationHandlerTests
             Assert.That(result, Is.Empty);
             collection.Verify(t => t.InsertMany(It.IsAny<IClientSessionHandle>(), It.IsAny<IEnumerable<SurLaTableDocument>>(), It.IsAny<InsertManyOptions>(), It.IsAny<CancellationToken>()), Times.Never);
         }
+    }
+
+    [Test]
+    public void Create_WithDatabaseName_UsesItInsteadOfAttribute()
+    {
+        var scope = CreateMockScope();
+        var client = Mock.Get(scope.Object.Client);
+        var handler = new CreationHandler<SurLaTableDocument, Int32, IClientSessionHandle>(databaseName: "Staging");
+
+        handler.Create(new SurLaTableDocument { Identifier = 1 }, scope.Object);
+
+        client.Verify(t => t.GetDatabase("Staging", It.IsAny<MongoDatabaseSettings>()), Times.Once);
+    }
+
+    [TestCase(false, 10, 11)]
+    [TestCase(true, 0, 0)]
+    public async Task Create_Batch_WhenInsertFails_SetsIdentifiersOfInsertedDocumentsOutsideTransaction(Boolean isInTransaction, Int32 first, Int32 second)
+    {
+        var collection = new Mock<IMongoCollection<SurLaTableMappedDocument>>();
+        var scope = CreateMockScope(collection);
+        var handler = new CreationHandler<SurLaTable, Int32, IClientSessionHandle, SurLaTableMappedDocument>(null, CreateMockMapper(3).Object);
+        var entities = new[] { new SurLaTable(), new SurLaTable(), new SurLaTable() };
+        var asyncEntities = new[] { new SurLaTable(), new SurLaTable(), new SurLaTable() };
+
+        scope.Setup(t => t.IsInTransaction).Returns(isInTransaction);
+        collection.Setup(t => t.InsertMany(It.IsAny<IClientSessionHandle>(), It.IsAny<IEnumerable<SurLaTableMappedDocument>>(), It.IsAny<InsertManyOptions>(), It.IsAny<CancellationToken>()))
+                  .Callback((IClientSessionHandle _, IEnumerable<SurLaTableMappedDocument> documents, InsertManyOptions _, CancellationToken _) => GenerateIdentifiers(documents))
+                  .Throws(CreateBulkWriteException(3, 2));
+        collection.Setup(t => t.InsertManyAsync(It.IsAny<IClientSessionHandle>(), It.IsAny<IEnumerable<SurLaTableMappedDocument>>(), It.IsAny<InsertManyOptions>(), It.IsAny<CancellationToken>()))
+                  .Callback((IClientSessionHandle _, IEnumerable<SurLaTableMappedDocument> documents, InsertManyOptions _, CancellationToken _) => GenerateIdentifiers(documents))
+                  .ThrowsAsync(CreateBulkWriteException(3, 2));
+
+        Assert.Throws<MongoBulkWriteException<SurLaTableMappedDocument>>(() => handler.Create(entities, scope.Object));
+        await Assert.ThrowsAsync<MongoBulkWriteException<SurLaTableMappedDocument>>(() => handler.Create(asyncEntities, scope.Object, CancellationToken.None));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(entities.Select(t => t.Identifier), Is.EqualTo(new[] { first, second, 0 }));
+            Assert.That(asyncEntities.Select(t => t.Identifier), Is.EqualTo(new[] { first, second, 0 }));
+        }
+    }
+
+    private static MongoBulkWriteException<SurLaTableMappedDocument> CreateBulkWriteException(Int32 requestCount, Int64 insertedCount)
+    {
+        var connection = new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017)));
+        var result = new BulkWriteResult<SurLaTableMappedDocument>.Acknowledged(requestCount, 0, 0, insertedCount, 0, [], []);
+
+        return new MongoBulkWriteException<SurLaTableMappedDocument>(connection, result, [], null, []);
     }
 
     private static Mock<IMapper> CreateMockMapper(Int32 documentCount)

@@ -27,8 +27,12 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
         { typeof(Int16), DbType.Int16 },
         { typeof(Int32), DbType.Int32 },
         { typeof(Int64), DbType.Int64 },
+        { typeof(SByte), DbType.Int16 },
         { typeof(Single), DbType.Single },
-        { typeof(String), DbType.AnsiString }
+        { typeof(String), DbType.AnsiString },
+        { typeof(UInt16), DbType.Int32 },
+        { typeof(UInt32), DbType.Int64 },
+        { typeof(UInt64), DbType.Decimal }
     });
 
     private static readonly FilterParameterNames ParameterNames = new();
@@ -187,6 +191,11 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
         if (criteria.Operation == FilterOperation.Contains)
             return $"(lower({column}) {comparison} lower({parameter}) escape '\\')";
 
+        if (criteria is { Operation: FilterOperation.Equal, Value: "" })
+            return $"({column} {comparison} {parameter} or {column} is null)";
+        if (criteria is { Operation: FilterOperation.NotEqual, Value: "" })
+            return $"({column} {comparison} {parameter} or {column} is not null)";
+
         return $"({column} {comparison} {parameter})";
     }
 
@@ -200,7 +209,7 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
         var parameters = values.Select((value, i) => value is not null ? BuildParameterSql(ParameterNames.ForElement(index, i)) : null).OfType<String>().ToArray();
         var set = parameters.Length != 0 ? String.Join(",", parameters) : "null";
 
-        if (parameters.Length == values.Count)
+        if (values.All(t => t is not (null or "")))
             return $"({column} in ({set}))";
 
         if (parameters.Length == 0)
@@ -222,7 +231,7 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
 
     private String BuildOrderSql(IEnumerable<SortCriteria> sort)
     {
-        var sorting = String.Join(", ", sort.Select(t => $"{BuildColumnSql(t.Expression)}{(t.Order == SortOrder.Descending ? " desc" : String.Empty)}"));
+        var sorting = String.Join(", ", sort.Select(BuildSortSql));
         if (! String.IsNullOrWhiteSpace(sorting))
             return $"order by {sorting}";
 
@@ -236,6 +245,19 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
     private static String BuildParameterSql(String name)
     {
         return $":{name}";
+    }
+
+    private String BuildSortSql(SortCriteria criteria)
+    {
+        var property = _schema.GetProperty(criteria.Expression);
+        var column = BuildColumnSql(property);
+        var storesEmptyAsNull = property.PropertyType == typeof(String) && ! _schema.IsRequired(property);
+        var isNullable = storesEmptyAsNull || _schema.IsNullable(property);
+
+        if (criteria.Order == SortOrder.Descending)
+            return isNullable ? $"{column} desc nulls last" : $"{column} desc";
+
+        return isNullable ? $"{column} nulls first" : column;
     }
 
     private String BuildTableSql()

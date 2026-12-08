@@ -1,5 +1,6 @@
 using System.Data;
 using Dapper;
+using YuckQi.Data.Exceptions;
 using YuckQi.Data.Handlers.Write.Abstract;
 using YuckQi.Data.Handlers.Write.Options;
 using YuckQi.Data.Sql.Dapper.Abstract.Interfaces;
@@ -21,7 +22,7 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TRecord>(ISqlGe
 {
     private const String Operation = "revise";
 
-    private readonly RecordParameters<TRecord> _parameters = new(RecordSchema<TRecord>.Default, new DbTypeMap(dbTypeMap ?? sqlGenerator.DbTypeMap), sqlGenerator.ParameterNaming);
+    private readonly RecordParameters<TRecord> _parameters = sqlGenerator is not null ? new(RecordSchema<TRecord>.Default, new DbTypeMap(dbTypeMap ?? sqlGenerator.DbTypeMap), sqlGenerator.ParameterNaming) : throw new ArgumentNullException(nameof(sqlGenerator));
 
     public RevisionHandler(ISqlGenerator sqlGenerator, RevisionOptions? options, IMapper mapper) : this(sqlGenerator, null, options, mapper) { }
 

@@ -189,6 +189,8 @@ public class CacheKeyFactoryTests
     [TestCase("order:50%2")]
     [TestCase("order:%41")]
     [TestCase("order:%zz")]
+    [TestCase("order:a%3ab")]
+    [TestCase("order:a%3bb")]
     [TestCase("order:a#b")]
     [TestCase("order:12:30")]
     [TestCase("order=1")]

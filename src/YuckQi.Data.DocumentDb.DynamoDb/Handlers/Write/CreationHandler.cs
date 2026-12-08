@@ -14,6 +14,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
 {
     public override IEnumerable<TDomainEntity> Create(IEnumerable<TDomainEntity> entities, TScope? scope)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         return Task.Run(() => Create(entities, scope, CancellationToken.None)).GetAwaiter().GetResult();
@@ -21,6 +22,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
 
     public override async Task<IEnumerable<TDomainEntity>> Create(IEnumerable<TDomainEntity> entities, TScope? scope, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         var list = entities.Select(PreProcess).ToList();

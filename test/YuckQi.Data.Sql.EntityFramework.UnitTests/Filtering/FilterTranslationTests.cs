@@ -329,6 +329,18 @@ public class FilterTranslationTests
         Assert.That(ids, Is.EqualTo(new[] { 1, 2 }));
     }
 
+    [Test]
+    [SetCulture("de-DE")]
+    public void Contains_WithDecimalUnderOtherCulture_FormatsValueInvariantly()
+    {
+        using var context = CreateContext(nameof(Contains_WithDecimalUnderOtherCulture_FormatsValueInvariantly));
+
+        context.Shipments.Add(new ShipmentRecord { Id = 4, Url = "https://example/v1.5" });
+        context.SaveChanges();
+
+        Assert.That(GetIds(context, new FilterCriteria("Url", FilterOperation.Contains, 1.5m)), Is.EqualTo(new[] { 4 }));
+    }
+
     private static TestDbContext CreateContext(String name, QueryExpressionRecorder? recorder = null)
     {
         var builder = new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase(name);

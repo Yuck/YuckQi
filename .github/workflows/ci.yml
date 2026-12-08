@@ -6,9 +6,6 @@ on:
   push:
     branches: [main, master]
 
-env:
-  DOTNET_VERSION: "10.0.x"
-
 jobs:
   build-and-test:
     name: Build and Test
@@ -20,7 +17,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
+          dotnet-version: "10.0.4xx"
 
       - name: Restore
         run: dotnet restore YuckQi.slnx
@@ -29,4 +26,12 @@ jobs:
         run: dotnet build YuckQi.slnx --no-restore -c Release
 
       - name: Test
-        run: dotnet test YuckQi.slnx --no-build -c Release --verbosity normal
+        run: dotnet test YuckQi.slnx --no-build -c Release --verbosity normal --logger trx --collect "XPlat Code Coverage" --results-directory ./test-results
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: ./test-results
+          if-no-files-found: ignore

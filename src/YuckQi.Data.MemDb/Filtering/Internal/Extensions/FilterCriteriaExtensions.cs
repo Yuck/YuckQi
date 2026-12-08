@@ -13,7 +13,7 @@ internal static class FilterCriteriaExtensions
 
     private static readonly MethodInfo EqualsMethod = typeof(Object).GetMethod(nameof(Object.Equals), [typeof(Object), typeof(Object)]) ?? throw new MissingMethodException(nameof(Object), nameof(Object.Equals));
 
-    private static readonly MethodInfo ToStringMethod = typeof(Object).GetMethod(nameof(ToString), Type.EmptyTypes) ?? throw new MissingMethodException(nameof(Object), nameof(ToString));
+    private static readonly MethodInfo ToStringMethod = typeof(Convert).GetMethod(nameof(Convert.ToString), [typeof(Object), typeof(IFormatProvider)]) ?? throw new MissingMethodException(nameof(Convert), nameof(Convert.ToString));
 
     public static Func<T, Boolean> ToPredicate<T>(this IReadOnlyCollection<FilterCriteria> criteria, StringComparison comparison)
     {
@@ -45,7 +45,7 @@ internal static class FilterCriteriaExtensions
     private static Object ChangeType(Object value, Type type)
     {
         if (type.IsEnum)
-            return value is String text ? Enum.Parse(type, text, true) : Enum.ToObject(type, value);
+            return value is String text ? Enum.Parse(type, text, true) : Enum.ToObject(type, ChangeConvertibleType(value, Enum.GetUnderlyingType(type)));
 
         if (type == typeof(DateTime) && value is String date)
             return ToDateTime(date);
@@ -83,6 +83,11 @@ internal static class FilterCriteriaExtensions
         return false;
     }
 
+    private static Boolean IsCollection(Type type)
+    {
+        return type != typeof(String) && typeof(IEnumerable).IsAssignableFrom(type);
+    }
+
     private static Boolean IsIntegral(Type type)
     {
         return Type.GetTypeCode(type) is >= TypeCode.SByte and <= TypeCode.UInt64;
@@ -107,13 +112,17 @@ internal static class FilterCriteriaExtensions
         return compare(ToType(member, type), Expression.Constant(value, type));
     }
 
-    private static Expression ToContainsExpression(Expression member, Object? value, StringComparison comparison)
+    private static Expression ToContainsExpression(Expression member, FilterCriteria criteria, StringComparison comparison)
     {
-        if (value is null)
-            throw new ArgumentException($"{nameof(value)} is required for {nameof(FilterOperation.Contains)}.");
+        if (criteria.Value is null)
+            throw new ArgumentException($"{nameof(criteria.Value)} is required for {nameof(FilterOperation.Contains)}.");
+        if (IsCollection(criteria.Value.GetType()))
+            throw new ArgumentException($"The {nameof(FilterOperation.Contains)} filter on '{criteria.FieldName}' needs a single value, not a collection.");
+        if (IsCollection(member.Type))
+            throw new ArgumentException($"'{criteria.FieldName}' is a collection, which {nameof(FilterOperation.Contains)} does not support.");
 
-        var text = Expression.Constant(Convert.ToString(value) ?? String.Empty);
-        var instance = member.Type == typeof(String) ? member : Expression.Coalesce(Expression.Call(ToType(member, typeof(Object)), ToStringMethod), Expression.Constant(String.Empty));
+        var text = Expression.Constant(Convert.ToString(criteria.Value, CultureInfo.InvariantCulture) ?? String.Empty);
+        var instance = member.Type == typeof(String) ? member : Expression.Coalesce(Expression.Call(ToStringMethod, ToType(member, typeof(Object)), Expression.Constant(CultureInfo.InvariantCulture)), Expression.Constant(String.Empty));
         var contains = Expression.Call(instance, ContainsMethod, text, Expression.Constant(comparison));
         if (! CanBeNull(member.Type))
             return contains;
@@ -144,7 +153,7 @@ internal static class FilterCriteriaExtensions
 
         return criteria.Operation switch
         {
-            FilterOperation.Contains => ToContainsExpression(member, criteria.Value, comparison),
+            FilterOperation.Contains => ToContainsExpression(member, criteria, comparison),
             FilterOperation.Equal => ToComparisonExpression(member, criteria, ToEqualExpression),
             FilterOperation.GreaterThan => ToOrderingExpression(member, criteria, Expression.GreaterThan),
             FilterOperation.GreaterThanOrEqual => ToOrderingExpression(member, criteria, Expression.GreaterThanOrEqual),

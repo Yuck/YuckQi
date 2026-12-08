@@ -3,7 +3,6 @@ using Moq;
 using NUnit.Framework;
 using YuckQi.Data.Exceptions;
 using YuckQi.Data.Sql.Dapper.Abstract.Interfaces;
-using YuckQi.Data.Sql.Dapper.Exceptions;
 using YuckQi.Data.Sql.Dapper.Handlers.Write;
 using YuckQi.Data.Sql.Dapper.Schema;
 using YuckQi.Data.Sql.Dapper.UnitTests.Fakes;

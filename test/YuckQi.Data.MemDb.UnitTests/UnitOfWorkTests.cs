@@ -320,9 +320,68 @@ public class UnitOfWorkTests
         Assert.Throws<ObjectDisposedException>(() => uow.SaveChanges());
     }
 
+    [Test]
+    public void Constructor_WithInterfaceScope_UsesGivenScope()
+    {
+        var scope = new CustomScope("given");
+        var uow = new UnitOfWork<ICustomScope>(new Dictionary<Type, IDictionary>(), scope);
+
+        Assert.That(uow.Scope, Is.SameAs(scope));
+    }
+
+    [Test]
+    public void Constructor_WithScopeThatCannotBeCreated_ThrowsMissingMethodException()
+    {
+        Assert.Throws<MissingMethodException>(() => _ = new UnitOfWork<ICustomScope>(new Dictionary<Type, IDictionary>()));
+    }
+
+    [Test]
+    public void SaveChanges_WhileReading_NeverHidesUnchangedEntities()
+    {
+        var store = new ConcurrentDictionary<Int32, SurLaTable>(Enumerable.Range(1, 500).Select(t => new KeyValuePair<Int32, SurLaTable>(t, new SurLaTable { Identifier = t })));
+        var uow = new UnitOfWork<Object>(CreateRegistry(store));
+        var entities = uow.GetEntities<SurLaTable, Int32>();
+        var missing = 0;
+        var isSaving = true;
+        var reader = Task.Run(() =>
+        {
+            while (Volatile.Read(ref isSaving))
+                if (! entities.ContainsKey(500))
+                    Interlocked.Increment(ref missing);
+        });
+
+        for (var i = 0; i < 200; i++)
+            uow.SaveChanges();
+
+        Volatile.Write(ref isSaving, false);
+        reader.Wait();
+
+        Assert.That(missing, Is.Zero);
+    }
+
+    [Test]
+    public void SaveChanges_WhenAnotherUnitOfWorkDeleted_RemovesStagedEntity()
+    {
+        var store = new ConcurrentDictionary<Int32, SurLaTable> { [1] = new SurLaTable { Identifier = 1 }, [2] = new SurLaTable { Identifier = 2 } };
+        var uow = new UnitOfWork<Object>(CreateRegistry(store));
+        var entities = uow.GetEntities<SurLaTable, Int32>();
+
+        store.TryRemove(1, out _);
+        uow.SaveChanges();
+
+        Assert.That(entities.Keys, Is.EqualTo(new[] { 2 }));
+    }
+
     private static Dictionary<Type, IDictionary> CreateRegistry(ConcurrentDictionary<Int32, SurLaTable> store)
     {
         return new Dictionary<Type, IDictionary> { { typeof(SurLaTable), store } };
+    }
+
+    private sealed record CustomScope(String Name) : ICustomScope;
+
+    private interface ICustomScope
+    {
+        String Name { get; }
     }
 
     public record OtherTable : DomainEntityBase<Int32>, ICreationMoment

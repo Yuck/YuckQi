@@ -17,6 +17,7 @@ public class ActivationHandler<TDomainEntity, TIdentifier, TScope> : IActivation
 
     public TDomainEntity Activate(TDomainEntity entity, TScope? scope)
     {
+        ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(scope);
 
         if (entity.ActivationMoment is not null)
@@ -27,6 +28,7 @@ public class ActivationHandler<TDomainEntity, TIdentifier, TScope> : IActivation
 
     public Task<TDomainEntity> Activate(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(scope);
 
         if (entity.ActivationMoment is not null)
@@ -37,6 +39,7 @@ public class ActivationHandler<TDomainEntity, TIdentifier, TScope> : IActivation
 
     public TDomainEntity Deactivate(TDomainEntity entity, TScope? scope)
     {
+        ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(scope);
 
         if (entity.ActivationMoment is null)
@@ -47,6 +50,7 @@ public class ActivationHandler<TDomainEntity, TIdentifier, TScope> : IActivation
 
     public Task<TDomainEntity> Deactivate(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(scope);
 
         if (entity.ActivationMoment is null)

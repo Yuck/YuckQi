@@ -62,7 +62,7 @@ public static class DocumentModelExtensions
         if (type.GetCustomAttribute(typeof(DatabaseAttribute)) is DatabaseAttribute attribute)
             return attribute;
 
-        throw new InvalidOperationException($"Type '{type.Name}' is missing the required [{nameof(DatabaseAttribute)}].");
+        throw new InvalidOperationException($"The database of type '{type.Name}' is unknown. Apply [{nameof(DatabaseAttribute)}] to it, or pass a database name to the handler.");
     }
 
     private static BsonMemberMap GetIdentifierMemberMap(Type type)

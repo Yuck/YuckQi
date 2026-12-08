@@ -123,6 +123,18 @@ public class LogicalDeletionHandlerTests
         Assert.That(reviser.Calls, Is.EqualTo(2));
     }
 
+    [Test]
+    public void Delete_WithNullEntity_ThrowsArgumentNullException()
+    {
+        var handler = new LogicalDeletionHandler<SurLaTable, Int32, Object>(new StubRevisionHandler());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<ArgumentNullException>(() => handler.Delete(null!, new Object()));
+            Assert.Throws<ArgumentNullException>(() => handler.Restore(null!, new Object()));
+        }
+    }
+
     private class FailingOnceRevisionHandler : IRevisionHandler<SurLaTable, Int32, Object?>
     {
         public Int32 Calls { get; private set; }

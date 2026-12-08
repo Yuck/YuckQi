@@ -15,6 +15,8 @@ public abstract class CreationHandlerBase<TDomainEntity, TIdentifier, TScope, TD
 {
     private readonly CreationOptions<TIdentifier> _options = options ?? new CreationOptions<TIdentifier>();
 
+    protected Boolean AllowsDefaultIdentifier => _options.AllowDefaultIdentifier;
+
     public TDomainEntity Create(TDomainEntity entity, TScope? scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
@@ -27,6 +29,7 @@ public abstract class CreationHandlerBase<TDomainEntity, TIdentifier, TScope, TD
 
     public virtual IEnumerable<TDomainEntity> Create(IEnumerable<TDomainEntity> entities, TScope? scope)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         return entities.Select(entity => Create(entity, scope)).ToList();
@@ -44,6 +47,7 @@ public abstract class CreationHandlerBase<TDomainEntity, TIdentifier, TScope, TD
 
     public virtual async Task<IEnumerable<TDomainEntity>> Create(IEnumerable<TDomainEntity> entities, TScope? scope, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         var results = new List<TDomainEntity>();
@@ -68,6 +72,8 @@ public abstract class CreationHandlerBase<TDomainEntity, TIdentifier, TScope, TD
 
     protected TDomainEntity PreProcess(TDomainEntity entity)
     {
+        ArgumentNullException.ThrowIfNull(entity);
+
         if (_options.CreationMomentAssignment != PropertyHandling.Auto)
             ThrowIfUnset(entity.CreationMoment, nameof(ICreationMoment.CreationMoment), nameof(CreationOptions<TIdentifier>.CreationMomentAssignment));
         if (_options.RevisionMomentAssignment != PropertyHandling.Auto && entity is IRevisionMoment unrevised)

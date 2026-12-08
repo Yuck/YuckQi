@@ -10,9 +10,9 @@ using YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces;
 
 namespace YuckQi.Data.DocumentDb.MongoDb.Handlers.Write;
 
-public class RevisionHandler<TDomainEntity, TIdentifier, TScope>(RevisionOptions? options = null) : RevisionHandler<TDomainEntity, TIdentifier, TScope?, TDomainEntity>(options) where TDomainEntity : IDomainEntity<TIdentifier>, IRevisionMoment where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?;
+public class RevisionHandler<TDomainEntity, TIdentifier, TScope>(RevisionOptions? options = null, String? databaseName = null) : RevisionHandler<TDomainEntity, TIdentifier, TScope?, TDomainEntity>(options, null, databaseName) where TDomainEntity : IDomainEntity<TIdentifier>, IRevisionMoment where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?;
 
-public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(RevisionOptions? options = null, IMapper? mapper = null) : RevisionHandlerBase<TDomainEntity, TIdentifier, TScope?, TDocument>(options, mapper) where TDomainEntity : IDomainEntity<TIdentifier>, IRevisionMoment where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?
+public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(RevisionOptions? options = null, IMapper? mapper = null, String? databaseName = null) : RevisionHandlerBase<TDomainEntity, TIdentifier, TScope?, TDocument>(options, mapper) where TDomainEntity : IDomainEntity<TIdentifier>, IRevisionMoment where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?
 {
     private const String Operation = "revise";
 
@@ -20,13 +20,14 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
 
     public override IEnumerable<TDomainEntity> Revise(IEnumerable<TDomainEntity> entities, TScope? scope)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         var list = entities.Select(PreProcess).ToList();
         if (list.Count == 0)
             return list;
 
-        var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
+        var database = scope.Client.GetDatabase(databaseName ?? DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var documents = MapToDocuments(list);
         var filters = list.Zip(documents, GetIdentifierFilter).ToList();
@@ -43,13 +44,14 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
 
     public override async Task<IEnumerable<TDomainEntity>> Revise(IEnumerable<TDomainEntity> entities, TScope? scope, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         var list = entities.Select(PreProcess).ToList();
         if (list.Count == 0)
             return list;
 
-        var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
+        var database = scope.Client.GetDatabase(databaseName ?? DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var documents = MapToDocuments(list);
         var filters = list.Zip(documents, GetIdentifierFilter).ToList();
@@ -68,28 +70,28 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
+        var database = scope.Client.GetDatabase(databaseName ?? DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var document = MapToData(entity) ?? throw new DocumentMappingException<TDomainEntity, TDocument>(Operation);
         var filter = GetIdentifierFilter(entity, document);
 
         var result = collection.ReplaceOne(scope, filter, document);
 
-        return result.MatchedCount > 0;
+        return ! result.IsAcknowledged || result.MatchedCount > 0;
     }
 
     protected override async Task<Boolean> DoRevise(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
+        var database = scope.Client.GetDatabase(databaseName ?? DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var document = MapToData(entity) ?? throw new DocumentMappingException<TDomainEntity, TDocument>(Operation);
         var filter = GetIdentifierFilter(entity, document);
 
         var result = await collection.ReplaceOneAsync(scope, filter, document, cancellationToken: cancellationToken);
 
-        return result.MatchedCount > 0;
+        return ! result.IsAcknowledged || result.MatchedCount > 0;
     }
 
     private static CountOptions GetExistenceCountOptions()

@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Globalization;
 using NUnit.Framework;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.MemDb.Handlers.Read;
@@ -515,6 +516,60 @@ public class FilteringTests
         }
     }
 
+    [Test]
+    public void Search_WithContainsOnCollection_ThrowsArgumentException()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<ArgumentException>(() => Search(new FilterCriteria("Labels", FilterOperation.Contains, "String")));
+            Assert.Throws<ArgumentException>(() => Search(new FilterCriteria("Name", FilterOperation.Contains, new List<String> { "Ann" })));
+        }
+    }
+
+    [TestCase("de-DE")]
+    [TestCase("en-US")]
+    [TestCase("sv-SE")]
+    public void Search_WithContainsOnNumber_IgnoresCulture(String culture)
+    {
+        var previous = CultureInfo.CurrentCulture;
+
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+
+            var byText = Search(new FilterCriteria("Score", FilterOperation.Contains, "1.5"));
+            var byNumber = Search(new FilterCriteria("Score", FilterOperation.Contains, 1.5d));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(Identifiers(byText), Is.EqualTo(new[] { 1 }));
+                Assert.That(Identifiers(byNumber), Is.EqualTo(new[] { 1 }));
+            }
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    [Test]
+    public void Search_WithOutOfRangeValueOnEnumProperty_ThrowsArgumentException()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<ArgumentException>(() => Search(new FilterCriteria("Status", 4294967297L)));
+            Assert.Throws<ArgumentException>(() => Search(new FilterCriteria("Status", 1.5d)));
+        }
+    }
+
+    [Test]
+    public void Search_WithWholeDoubleOnEnumProperty_ReturnsMatches()
+    {
+        var found = Search(new FilterCriteria("Status", 1.0d));
+
+        Assert.That(Identifiers(found), Is.EqualTo(new[] { 1, 3 }));
+    }
+
     private static ConcurrentDictionary<Int32, Customer> CreateCustomers()
     {
         var customers = new[]
@@ -567,6 +622,8 @@ public class FilteringTests
         public Char Grade { get; set; }
 
         public DateTime JoinedAt { get; set; }
+
+        public List<String> Labels { get; set; } = [];
 
         public String? Name { get; set; }
 

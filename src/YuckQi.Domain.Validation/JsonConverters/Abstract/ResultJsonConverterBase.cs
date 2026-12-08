@@ -10,6 +10,14 @@ public abstract class ResultJsonConverterBase<TValue> : JsonConverter<TValue>
     {
     }
 
+    private protected static HashSet<String>? CreatePropertyNames(JsonSerializerOptions options)
+    {
+        if (options.AllowDuplicateProperties)
+            return null;
+
+        return new HashSet<String>(options.PropertyNameCaseInsensitive ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    }
+
     private protected static void EnsureTokenType(ref Utf8JsonReader reader, JsonTokenType tokenType, Type typeToConvert)
     {
         if (reader.TokenType == tokenType)
@@ -37,6 +45,7 @@ public abstract class ResultJsonConverterBase<TValue> : JsonConverter<TValue>
     {
         EnsureTokenType(ref reader, JsonTokenType.StartObject, typeof(ResultDetail));
 
+        var names = CreatePropertyNames(options);
         var code = default(String?);
         var message = default(String?);
         var property = default(String?);
@@ -44,7 +53,7 @@ public abstract class ResultJsonConverterBase<TValue> : JsonConverter<TValue>
 
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
-            var name = reader.GetString();
+            var name = ReadName(ref reader, names, typeof(ResultDetail));
 
             reader.Read();
 
@@ -75,6 +84,15 @@ public abstract class ResultJsonConverterBase<TValue> : JsonConverter<TValue>
             detail.Add(ReadDetail(ref reader, options));
 
         return detail;
+    }
+
+    private protected static String? ReadName(ref Utf8JsonReader reader, HashSet<String>? names, Type typeToConvert)
+    {
+        var name = reader.GetString();
+        if (name is null || names is null || names.Add(name))
+            return name;
+
+        throw new JsonException($"The JSON property '{name}' appears more than once while reading '{typeToConvert.Name}'.");
     }
 
     private protected static TProperty? ReadValue<TProperty>(ref Utf8JsonReader reader, JsonSerializerOptions options)

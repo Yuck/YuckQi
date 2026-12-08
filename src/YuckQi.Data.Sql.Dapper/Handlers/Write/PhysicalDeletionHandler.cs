@@ -1,5 +1,6 @@
 using System.Data;
 using Dapper;
+using YuckQi.Data.Exceptions;
 using YuckQi.Data.Handlers.Write.Abstract;
 using YuckQi.Data.Sql.Dapper.Abstract.Interfaces;
 using YuckQi.Data.Sql.Dapper.Exceptions;
@@ -16,7 +17,7 @@ public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TRecord
 {
     private const String Operation = "delete";
 
-    private readonly RecordParameters<TRecord> _parameters = new(RecordSchema<TRecord>.Default, new DbTypeMap(dbTypeMap ?? sqlGenerator.DbTypeMap), sqlGenerator.ParameterNaming);
+    private readonly RecordParameters<TRecord> _parameters = sqlGenerator is not null ? new(RecordSchema<TRecord>.Default, new DbTypeMap(dbTypeMap ?? sqlGenerator.DbTypeMap), sqlGenerator.ParameterNaming) : throw new ArgumentNullException(nameof(sqlGenerator));
 
     public PhysicalDeletionHandler(ISqlGenerator sqlGenerator, IMapper mapper) : this(sqlGenerator, null, mapper) { }
 

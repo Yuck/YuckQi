@@ -81,4 +81,15 @@ public class ResultMessageTests
 
         Assert.That(message, Is.Null);
     }
+
+    [Test]
+    public void ResultMessage_NotFoundForGenericType_SpellsOutArguments()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That((String) ResultMessage.NotFound<List<String>, Int32>(3), Is.EqualTo("'List<String>' '3' could not be found."));
+            Assert.That((String) ResultMessage.NotFound<Dictionary<String, List<Int32>[]>, Int32>(3), Is.EqualTo("'Dictionary<String, List<Int32>[]>' '3' could not be found."));
+            Assert.That((String) ResultMessage.NotFound<String, Int32>(3), Is.EqualTo("'String' '3' could not be found."));
+        }
+    }
 }

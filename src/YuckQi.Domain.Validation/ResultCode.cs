@@ -15,8 +15,6 @@ public record ResultCode
     [return: NotNullIfNotNull(nameof(code))]
     public static implicit operator String?(ResultCode? code) => code?._code;
 
-    public ResultCode() : this(Guid.NewGuid().ToString()) { }
-
     public ResultCode(String code)
     {
         ArgumentNullException.ThrowIfNull(code);

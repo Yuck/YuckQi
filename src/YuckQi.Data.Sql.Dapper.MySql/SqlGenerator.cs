@@ -190,7 +190,7 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         var parameter = criteria.Value is not null ? BuildParameterSql(ParameterNames.ForCriterion(index)) : "null";
 
         if (criteria.Operation == FilterOperation.Contains)
-            return $"(lower(convert({column} using utf8mb4)) {comparison} lower({parameter}) escape '\\\\')";
+            return $"(lower(convert({column} using utf8mb4)) collate utf8mb4_bin {comparison} lower({parameter}) escape x'5c')";
 
         return $"({column} {comparison} {parameter})";
     }

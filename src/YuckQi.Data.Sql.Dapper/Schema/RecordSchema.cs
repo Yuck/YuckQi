@@ -9,6 +9,8 @@ public sealed class RecordSchema<TRecord>
 {
     private const String OrdinalParameterPrefix = "c";
 
+    private static readonly HashSet<Type> GeneratedKeyTypes = [typeof(Int16), typeof(Int32), typeof(Int64), typeof(UInt16), typeof(UInt32), typeof(UInt64)];
+
     private readonly PropertyInfo? _assignableKey;
     private readonly HashSet<String> _constructorParameterNames;
     private readonly KeyValueConverter _converter = new();
@@ -109,11 +111,30 @@ public sealed class RecordSchema<TRecord>
         throw new ArgumentException($"'{fieldName}' does not identify exactly one mapped property or column of {typeof(TRecord).Name}.", nameof(fieldName));
     }
 
-    internal Object? AssignKey(TRecord record)
+    public Boolean IsNullable(PropertyInfo property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+
+        if (IsRequired(property))
+            return false;
+        if (property.PropertyType.IsValueType)
+            return Nullable.GetUnderlyingType(property.PropertyType) is not null;
+
+        return new NullabilityInfoContext().Create(property).ReadState != NullabilityState.NotNull;
+    }
+
+    public Boolean IsRequired(PropertyInfo property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+
+        return _keys.Contains(property) || IsAttributeDefined(property, typeof(RequiredAttribute));
+    }
+
+    internal Object? AssignKey(TRecord record, Boolean allowsDefault)
     {
         ArgumentNullException.ThrowIfNull(record);
 
-        if (_assignableKey is null || ! IsEmptyGuid(_assignableKey.GetValue(record)))
+        if (_assignableKey is null || ! IsUnassigned(_assignableKey.GetValue(record), allowsDefault))
             return null;
 
         var key = _converter.Wrap(Guid.CreateVersion7(), _assignableKey.PropertyType);
@@ -229,7 +250,7 @@ public sealed class RecordSchema<TRecord>
         if (IsAttributeDefined(key, typeof(RequiredAttribute)) || IsAttributeDefined(typeof(TRecord), typeof(RequiredAttribute)))
             return null;
 
-        return IsInteger(GetKeyValueType(key)) ? key : null;
+        return GeneratedKeyTypes.Contains(GetKeyValueType(key)) ? key : null;
     }
 
     private PropertyInfo[] GetKeyProperties()
@@ -268,26 +289,6 @@ public sealed class RecordSchema<TRecord>
         return IsAttributeDefined(property, typeof(KeyAttribute)) || String.Equals(property.Name, "Id", StringComparison.OrdinalIgnoreCase);
     }
 
-    private Boolean IsEmptyGuid(Object? value)
-    {
-        if (value is null)
-            return true;
-
-        return _converter.ToScalar(value) switch
-        {
-            null => true,
-            Guid guid => guid == Guid.Empty,
-            _ => false
-        };
-    }
-
-    private static Boolean IsInteger(Type type)
-    {
-        var underlying = Nullable.GetUnderlyingType(type) ?? type;
-
-        return underlying == typeof(Int16) || underlying == typeof(Int32) || underlying == typeof(Int64);
-    }
-
     private Boolean IsMapped(PropertyInfo property, Boolean hasDeclaredKey)
     {
         if (! property.CanRead || property.GetIndexParameters().Length != 0)
@@ -299,6 +300,19 @@ public sealed class RecordSchema<TRecord>
             return false;
 
         return property.CanWrite || HasAutoPropertyBackingField(property) || _constructorParameterNames.Contains(property.Name);
+    }
+
+    private Boolean IsUnassigned(Object? value, Boolean allowsDefault)
+    {
+        if (value is null)
+            return true;
+
+        return _converter.ToScalar(value) switch
+        {
+            null => true,
+            Guid guid => guid == Guid.Empty && ! allowsDefault,
+            _ => false
+        };
     }
 
     private static Boolean IsWritable(PropertyInfo property)

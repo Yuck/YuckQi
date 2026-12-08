@@ -1,5 +1,6 @@
 using System.Data;
 using Dapper;
+using YuckQi.Data.Exceptions;
 using YuckQi.Data.Handlers.Write.Abstract;
 using YuckQi.Data.Handlers.Write.Options;
 using YuckQi.Data.Sql.Dapper.Abstract.Interfaces;
@@ -21,7 +22,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TRecord>(ISqlGe
 {
     private const String Operation = "create";
 
-    private readonly RecordParameters<TRecord> _parameters = new(RecordSchema<TRecord>.Default, new DbTypeMap(dbTypeMap ?? sqlGenerator.DbTypeMap), sqlGenerator.ParameterNaming);
+    private readonly RecordParameters<TRecord> _parameters = sqlGenerator is not null ? new(RecordSchema<TRecord>.Default, new DbTypeMap(dbTypeMap ?? sqlGenerator.DbTypeMap), sqlGenerator.ParameterNaming) : throw new ArgumentNullException(nameof(sqlGenerator));
 
     public CreationHandler(ISqlGenerator sqlGenerator, CreationOptions<TIdentifier>? options, IMapper mapper) : this(sqlGenerator, null, options, mapper) { }
 
@@ -33,7 +34,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TRecord>(ISqlGe
 
         var connection = scope.Connection ?? throw new CompletedTransactionException();
         var record = MapToRecord(entity);
-        var assignedKey = _parameters.Schema.AssignKey(record);
+        var assignedKey = _parameters.Schema.AssignKey(record, AllowsDefaultIdentifier);
         var parameters = GetParameters(record);
         var command = new CommandDefinition(sqlGenerator.GenerateInsertCommand(), parameters, scope);
 
@@ -54,7 +55,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TRecord>(ISqlGe
 
         var connection = scope.Connection ?? throw new CompletedTransactionException();
         var record = MapToRecord(entity);
-        var assignedKey = _parameters.Schema.AssignKey(record);
+        var assignedKey = _parameters.Schema.AssignKey(record, AllowsDefaultIdentifier);
         var parameters = GetParameters(record);
         var command = new CommandDefinition(sqlGenerator.GenerateInsertCommand(), parameters, scope, cancellationToken: cancellationToken);
 

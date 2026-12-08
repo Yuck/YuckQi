@@ -7,7 +7,7 @@ public class ResultCodeTests
     [Test]
     public void ResultCode_WithSameCode_HasSameHashCode()
     {
-        var resultCodeA = new ResultCode();
+        var resultCodeA = new ResultCode("test");
         var hashCodeA = resultCodeA.GetHashCode();
         var resultCodeB = new ResultCode(resultCodeA);
         var hashCodeB = resultCodeB.GetHashCode();

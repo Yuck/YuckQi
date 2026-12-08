@@ -215,7 +215,11 @@ public static class CacheKeyFactory
 
         if (index + 2 >= text.Length)
             return false;
-        if (! Byte.TryParse(text.AsSpan(index + 1, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var code))
+
+        var digits = text.AsSpan(index + 1, 2);
+        if (digits.ContainsAnyInRange('a', 'f'))
+            return false;
+        if (! Byte.TryParse(digits, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var code))
             return false;
 
         character = (Char) code;

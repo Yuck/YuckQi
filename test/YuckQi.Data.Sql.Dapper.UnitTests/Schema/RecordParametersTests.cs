@@ -7,6 +7,7 @@ using YuckQi.Data.Sql.Dapper.Schema.Attributes;
 using YuckQi.Data.Sql.Dapper.UnitTests.Fakes;
 using YuckQi.Data.Sql.Dapper.UnitTests.Models;
 using YuckQi.Domain.Entities.Abstract;
+using YuckQi.Domain.Entities.Abstract.Interfaces;
 
 namespace YuckQi.Data.Sql.Dapper.UnitTests.Schema;
 
@@ -468,5 +469,69 @@ public class RecordParametersTests
         {
             parameter.Value = value.Value;
         }
+    }
+
+    [Test]
+    public void ForKey_WithIdentifierExposingHasValue_BindsItsOtherProperty()
+    {
+        var parameters = CreateParameters<NumberedRecord>().ForKey(new NumberedRecordKey(7));
+
+        Assert.That(parameters.Get<Int32>("Id"), Is.EqualTo(7));
+    }
+
+    [Test]
+    public void ForUpdate_WithDbTypeMap_BindsUnsignedValuesAsWiderSignedTypes()
+    {
+        var map = new Dictionary<Type, DbType> { { typeof(SByte), DbType.Int16 }, { typeof(UInt16), DbType.Int32 }, { typeof(UInt32), DbType.Int64 }, { typeof(UInt64), DbType.Decimal } };
+        var record = new UnsignedRecord { Id = UInt32.MaxValue, Level = -1, Rank = UInt16.MaxValue, Total = UInt64.MaxValue };
+        var bound = Bind(CreateParameters<UnsignedRecord>(map).ForUpdate(record));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(bound.Parameter("Id").DbType, Is.EqualTo(DbType.Int64));
+            Assert.That(bound.ValueOf("Id"), Is.TypeOf<Int64>().And.EqualTo(4294967295L));
+            Assert.That(bound.Parameter("Level").DbType, Is.EqualTo(DbType.Int16));
+            Assert.That(bound.ValueOf("Level"), Is.TypeOf<Int16>().And.EqualTo((Int16) (-1)));
+            Assert.That(bound.Parameter("Rank").DbType, Is.EqualTo(DbType.Int32));
+            Assert.That(bound.ValueOf("Rank"), Is.TypeOf<Int32>().And.EqualTo(65535));
+            Assert.That(bound.Parameter("Total").DbType, Is.EqualTo(DbType.Decimal));
+            Assert.That(bound.ValueOf("Total"), Is.TypeOf<Decimal>().And.EqualTo(18446744073709551615M));
+        }
+    }
+
+    [Test]
+    public void ForUpdate_WithUInt64MappedToInt64_ThrowsWhenValueDoesNotFit()
+    {
+        var map = new Dictionary<Type, DbType> { { typeof(UInt64), DbType.Int64 } };
+        var parameters = CreateParameters<UnsignedRecord>(map);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(parameters.ForUpdate(new UnsignedRecord { Total = 5 }).Get<Object>("Total"), Is.TypeOf<Int64>());
+            Assert.Throws<OverflowException>(() => parameters.ForUpdate(new UnsignedRecord { Total = UInt64.MaxValue }));
+        }
+    }
+
+    public class NumberedRecord
+    {
+        public Int32 Id { get; set; }
+
+        public String Name { get; set; } = String.Empty;
+    }
+
+    public readonly record struct NumberedRecordKey(Int32 Number) : IIdentifier
+    {
+        public Boolean HasValue => Number > 0;
+    }
+
+    public class UnsignedRecord
+    {
+        public UInt32 Id { get; set; }
+
+        public SByte Level { get; set; }
+
+        public UInt16 Rank { get; set; }
+
+        public UInt64 Total { get; set; }
     }
 }

@@ -6,7 +6,7 @@ public interface IResult
     Boolean IsValid { get; }
 }
 
-public interface IResult<T> : IResult
+public interface IResult<out T> : IResult
 {
     T? Content { get; }
 }

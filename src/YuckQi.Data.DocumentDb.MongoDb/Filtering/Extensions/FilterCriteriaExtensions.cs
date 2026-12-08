@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -44,7 +45,7 @@ public static class FilterCriteriaExtensions
         if (parameter.Value is null)
             throw new ArgumentException($"{nameof(parameter.Value)} is required for {nameof(FilterOperation.Contains)}.");
 
-        var text = Convert.ToString(parameter.Value) ?? String.Empty;
+        var text = Convert.ToString(parameter.Value, CultureInfo.InvariantCulture) ?? String.Empty;
         var pattern = Regex.Escape(text).Replace(NullCharacter, EscapedNullCharacter, StringComparison.Ordinal);
         var field = new StringFieldDefinition<TDocument>(parameter.FieldName);
 

@@ -49,14 +49,15 @@ internal sealed class StagedEntities<TIdentifier, TDomainEntity> : IStagedEntiti
 
     private void Refresh()
     {
-        var latest = _store.ToArray();
+        var latest = ToDictionary(_store.ToArray());
 
-        Entities.Clear();
+        foreach (var identifier in Entities.Keys.Where(t => ! latest.ContainsKey(t)))
+            Entities.TryRemove(identifier, out _);
 
         foreach (var (identifier, entity) in latest)
             Entities[identifier] = entity;
 
-        _snapshot = ToDictionary(latest);
+        _snapshot = latest;
     }
 
     private Dictionary<TIdentifier, TDomainEntity> ToDictionary(IEnumerable<KeyValuePair<TIdentifier, TDomainEntity>> entities)

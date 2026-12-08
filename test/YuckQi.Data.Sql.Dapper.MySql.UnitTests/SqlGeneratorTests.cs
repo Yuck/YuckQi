@@ -130,7 +130,7 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.Contains, "Guy") };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select `Id`, `Name` from `SurLaTable` where (lower(convert(`Name` using utf8mb4)) like lower(@p0) escape '\\\\');"));
+        Assert.That(sql, Is.EqualTo("select `Id`, `Name` from `SurLaTable` where (lower(convert(`Name` using utf8mb4)) collate utf8mb4_bin like lower(@p0) escape x'5c');"));
     }
 
     [Test]
@@ -336,6 +336,22 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.In, new Byte[] { 1, 2, 3 }) };
 
         Assert.Throws<ArgumentException>(() => { _ = generator.GenerateGetQuery(parameters); });
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithNullValues_ParameterNamesMatchDynamicParameters()
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>();
+        var parameters = new[] { new FilterCriteria("Name", null), new FilterCriteria("Name", FilterOperation.NotEqual, null), new FilterCriteria("Id", FilterOperation.GreaterThan, null), new FilterCriteria("Id", 1) };
+        var sql = generator.GenerateGetQuery(parameters);
+        var bound = parameters.ToDynamicParameters().ParameterNames.ToList();
+        var referenced = Regex.Matches(sql, @"@(p\d+(?:_\d+)?)\b").Select(t => t.Groups[1].Value).ToList();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(bound, Is.EqualTo(new[] { "p3" }));
+            Assert.That(referenced, Is.EqualTo(bound));
+        }
     }
 
     [Test]

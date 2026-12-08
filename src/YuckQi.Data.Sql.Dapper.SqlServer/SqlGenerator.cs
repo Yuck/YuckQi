@@ -27,9 +27,13 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         { typeof(Int16), DbType.Int16 },
         { typeof(Int32), DbType.Int32 },
         { typeof(Int64), DbType.Int64 },
+        { typeof(SByte), DbType.Int16 },
         { typeof(Single), DbType.Single },
         { typeof(String), DbType.String },
-        { typeof(TimeOnly), DbType.Time }
+        { typeof(TimeOnly), DbType.Time },
+        { typeof(UInt16), DbType.Int32 },
+        { typeof(UInt32), DbType.Int64 },
+        { typeof(UInt64), DbType.Decimal }
     });
 
     private static readonly FilterParameterNames ParameterNames = new();

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
 using Dapper;
+using YuckQi.Domain.Entities.Abstract.Interfaces;
 
 namespace YuckQi.Data.Sql.Dapper.Internal;
 
@@ -121,7 +122,7 @@ internal sealed class KeyValueConverter
 
     private static PropertyInfo? FindWrappedProperty(Type type)
     {
-        var properties = GetReadableProperties(type);
+        var properties = GetReadableProperties(type).Where(t => ! IsIdentifierState(t, type)).ToArray();
         if (properties.Length == 1)
             return properties[0];
 
@@ -146,6 +147,11 @@ internal sealed class KeyValueConverter
             return true;
 
         return underlyingKeyType.IsAssignableFrom(type) && GetWrappedProperty(underlyingKeyType) is null;
+    }
+
+    private static Boolean IsIdentifierState(PropertyInfo property, Type type)
+    {
+        return property.Name == nameof(IIdentifier.HasValue) && typeof(IIdentifier).IsAssignableFrom(type);
     }
 
     private static Boolean IsScalar(Type type)

@@ -22,9 +22,15 @@ Folding doesn't add underscores, so map snake_case columns with `[Column("displa
 
 Folding applies to every statement the generator builds, including get-by-identifier, insert, update and delete, so pass the same generator to every handler for the record.
 
+## Limits
+
+PostgreSQL accepts at most 65535 parameters in a statement, and each value of an `In` filter is one parameter. A filter with more values throws `NpgsqlException`; split it into several queries.
+
 Upgrading to 10.6.0:
 
 - `DbTypes` is removed. Use the generator's `DbTypeMap` (`new SqlGenerator<Customer>().DbTypeMap`) instead of `DbTypes.Default`; it holds the same entries, and every generator returns the same map.
+- `SByte`, `UInt16`, `UInt32` and `UInt64` values are bound as `smallint`, `integer`, `bigint` and `bigint`. Npgsql rejected them. A `UInt64` too large for `bigint` throws `OverflowException`; for a `numeric` column, pass `new SqlGenerator<Customer>().DbTypeMap.With(typeof(UInt64), DbType.Decimal)`.
+- Ascending sorts now put `NULL` values first and descending sorts put them last, as the other providers do, with `nulls first` / `nulls last` on properties that can be `null`. PostgreSQL's default is the opposite. Properties that are keys, `[Required]` or declared non-nullable are sorted as before, so declare a property for a `not null` column non-nullable (`String`, not `String?`). For the others, an index only serves such a sort when it is created in the same order, such as `create index on customer (name nulls first)`.
 
 Upgrading to 10.5.0:
 

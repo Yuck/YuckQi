@@ -87,6 +87,22 @@ public class DocumentModelExtensionsTests
     }
 
     [Test]
+    public void IdentifierMethods_WithFindIdentityPropertyConvention_UseFoundProperty()
+    {
+        var conventions = new DocumentConventions { FindIdentityProperty = t => t.Name == nameof(KeyedDocument.Key) };
+        var document = new KeyedDocument { Id = "other" };
+
+        document.SetDocumentId(42, conventions);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(document.Key, Is.EqualTo("42"));
+            Assert.That(document.Id, Is.EqualTo("other"));
+            Assert.That(document.GetIdentifier<KeyedDocument, Int32>(conventions), Is.EqualTo(42));
+        }
+    }
+
+    [Test]
     public void SetDocumentId_WithGuidIdentifier_SetsStringDocumentId()
     {
         var identifier = Guid.NewGuid();
@@ -242,5 +258,12 @@ public class DocumentModelExtensionsTests
     public class GuidDocument
     {
         public Guid Id { get; set; }
+    }
+
+    public class KeyedDocument
+    {
+        public String? Id { get; set; }
+
+        public String? Key { get; set; }
     }
 }

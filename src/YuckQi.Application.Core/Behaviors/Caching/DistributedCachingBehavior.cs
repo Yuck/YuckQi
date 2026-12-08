@@ -60,11 +60,6 @@ public class DistributedCachingBehavior<TRequest, TResponse>(IDistributedCache c
             return response;
         }
 
-        var options = new DistributedCacheEntryOptions();
-        var cacheDuration = settings.CacheDuration;
-        if (cacheDuration.HasValue)
-            options.SetAbsoluteExpiration(cacheDuration.Value);
-
         try
         {
             if (! serializer.TrySerialize(response, out var bytes))
@@ -73,6 +68,11 @@ public class DistributedCachingBehavior<TRequest, TResponse>(IDistributedCache c
 
                 return response;
             }
+
+            var options = new DistributedCacheEntryOptions();
+            var cacheDuration = settings.CacheDuration;
+            if (cacheDuration.HasValue)
+                options.SetAbsoluteExpiration(cacheDuration.Value);
 
             await cache.SetAsync(storageKey.Value, bytes, options, cancellationToken);
 

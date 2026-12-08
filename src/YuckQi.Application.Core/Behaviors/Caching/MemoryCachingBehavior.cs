@@ -55,13 +55,6 @@ public class MemoryCachingBehavior<TRequest, TResponse>(IMemoryCache cache, IOpt
             return response;
         }
 
-        var options = new MemoryCacheEntryOptions { Size = settings.Size };
-        var cacheDuration = settings.CacheDuration;
-        if (cacheDuration.HasValue)
-            options.SetAbsoluteExpiration(cacheDuration.Value);
-        if (storageKey.ExpirationToken is not null)
-            options.AddExpirationToken(storageKey.ExpirationToken);
-
         try
         {
             if (! serializer.TrySerialize(response, out var bytes))
@@ -70,6 +63,13 @@ public class MemoryCachingBehavior<TRequest, TResponse>(IMemoryCache cache, IOpt
 
                 return response;
             }
+
+            var options = new MemoryCacheEntryOptions { Size = settings.Size };
+            var cacheDuration = settings.CacheDuration;
+            if (cacheDuration.HasValue)
+                options.SetAbsoluteExpiration(cacheDuration.Value);
+            if (storageKey.ExpirationToken is not null)
+                options.AddExpirationToken(storageKey.ExpirationToken);
 
             cache.Set(storageKey.Value, bytes, options);
 

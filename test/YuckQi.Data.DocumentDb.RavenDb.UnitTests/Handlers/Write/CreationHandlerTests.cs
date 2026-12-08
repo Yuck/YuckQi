@@ -1,5 +1,6 @@
 using Moq;
 using NUnit.Framework;
+using Raven.Client.Documents.Conventions;
 using Raven.Client.Documents.Session;
 using YuckQi.Data.DocumentDb.RavenDb.Attributes;
 using YuckQi.Data.DocumentDb.RavenDb.Handlers.Read;
@@ -368,6 +369,7 @@ public class CreationHandlerTests
         var session = new Mock<IAsyncDocumentSession>();
 
         advanced.Setup(t => t.ExistsAsync(It.IsAny<String>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        advanced.Setup(t => t.DocumentStore.Conventions).Returns(new DocumentConventions());
         session.Setup(t => t.Advanced).Returns(advanced.Object);
         session.Setup(t => t.StoreAsync(It.IsAny<Object>(), It.IsAny<String>(), It.IsAny<String>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 

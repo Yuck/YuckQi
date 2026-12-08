@@ -15,8 +15,9 @@ An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) f
 
 The handlers follow the other providers, so code that works against MemDb also works against a database:
 
-- Expressions passed to `RetrievalHandler` and `SearchHandler` are translated into filter criteria the same way as in the other providers. Only `&&`, comparisons between a member and a value, and `String.Contains` are supported; `||`, other method calls and comparisons between two members throw `NotSupportedException`.
-- Every handler throws `ArgumentNullException` for a `null` scope.
+- Expressions passed to `RetrievalHandler` and `SearchHandler` are translated into filter criteria the same way as in the other providers. Only `&&`, comparisons between a member and a value, `String.Contains`, and `Contains` on a collection of values are supported; `||`, other method calls and comparisons between two members throw `NotSupportedException`.
+- Every handler throws `ArgumentNullException` for a `null` scope, and its constructor does for a `null` store. The async overloads throw `OperationCanceledException` for a canceled token without reading or writing anything.
+- Searches sort strings by ordinal, so the order does not depend on the current culture and uppercase letters sort before lowercase ones. SQL databases usually sort by a collation that ignores case.
 - `Get` with an expression, filter criteria or an object throws `InvalidOperationException` when more than one entity matches, as every other provider does; use `GetList` when several entities can match.
 - Entities are copied when they are stored and when they are returned, so changing an entity after `Create`, `Revise` or a read does not change the store until it is passed to `Revise`. The copy is deep: nested objects, collections and arrays are copied, and references shared within one entity, including cycles, stay shared in the copy. Strings, delegates and `Type` instances are not copied. Objects that depend on their reference identity, such as dictionary keys that use reference equality, do not keep working in the copy.
 
@@ -27,6 +28,7 @@ The handlers follow the other providers, so code that works against MemDb also w
 - `SaveChanges` applies the staged creations, revisions and deletions to the shared store, then reloads the staged entities from the shared store so that changes saved by other units of work become visible. Disposing without `SaveChanges` discards the staged writes.
 - When another unit of work saved an entity with an identifier this unit of work created, `SaveChanges` throws `CreationException` and applies nothing. Other conflicts are not detected: the last `SaveChanges` wins.
 - `GetEntities` and `SaveChanges` throw `ObjectDisposedException` after `Dispose`.
+- The constructor without a scope creates one with the parameterless constructor of `TScope`, and throws `MissingMethodException` when there is none. `TScope` can be an interface or any other type when you pass the scope yourself.
 - `GetEntities` throws `KeyNotFoundException` when the entity type is not in the store, and `InvalidCastException` naming the expected type when its store is not a `ConcurrentDictionary<TIdentifier, TDomainEntity>`.
 
 Handlers constructed with a `ConcurrentDictionary` directly, without a unit of work, write to it immediately.
@@ -40,13 +42,24 @@ Handlers constructed with a `ConcurrentDictionary` directly, without a unit of w
 - A `String` for a `DateTime` property is parsed with the invariant culture. When it ends in `Z` or an offset, such as `2024-01-01T02:00:00+02:00`, it is converted to UTC; otherwise it is used as written. `DateTime` comparisons ignore `DateTimeKind`, so store UTC values to compare them with zoned strings.
 - A `null` value matches `null` property values. Against a non-nullable value-type property it never matches `Equal` or an ordering operation, and always matches `NotEqual`.
 - Enum properties support ordering operations, which compare the underlying values.
+- String `Equal`, `NotEqual` and `In` are ordinal and case-sensitive, and `containsComparison` does not change that, while `Contains` ignores case by default. SQL Server and MySQL ignore case for all of them with their default collations, so a filter that finds `"Acme"` by `"acme"` there finds nothing here.
 - `Equal`, `NotEqual` and `In` on an `Object` or interface property compare with `Object.Equals`, so a boxed `5` matches `5`.
 - `In` takes any `IEnumerable` and converts each item to the property type; a `null` item matches `null` property values. A `String` or other non-enumerable value is compared with `Equal`, except that a `String` for a `Char` property matches any of its characters.
 - Dotted paths such as `Address.City` filter on nested properties. When an object along the path is `null`, the value is `null`.
-- `Contains` is a substring match on the property value, or on its `ToString()` for a non-string property. A `null` property value never matches. The comparison is `StringComparison.OrdinalIgnoreCase` by default; pass another `StringComparison` as `containsComparison` to the `RetrievalHandler` or `SearchHandler` constructor, such as `StringComparison.Ordinal` for a case-sensitive match.
+- `Contains` is a substring match on the property value, or, for a non-string property, on its text in the invariant culture. A collection, whether the property or the filter value, throws `ArgumentException`. A `null` property value never matches. The comparison is `StringComparison.OrdinalIgnoreCase` by default; pass another `StringComparison` as `containsComparison` to the `RetrievalHandler` or `SearchHandler` constructor, such as `StringComparison.Ordinal` for a case-sensitive match.
 - Unknown field names, unsupported operations and unconvertible values throw when the query runs, even when the store is empty.
 
 Entities are stored by `Identifier`. `Create` throws `InvalidOperationException` when it is unset: `null`, or the default value for value-type identifiers (`0`, `Guid.Empty`) unless `CreationOptions` is created with `allowDefaultIdentifier: true`. Set the identifier yourself or pass an `IdentifierFactory` in `CreationOptions`. `Revise` and `Delete` reject only `null` identifiers, so an entity stored under `0` can still be revised and deleted.
+
+Upgrading to 10.6.0:
+
+- Searches sort strings by ordinal instead of by the current culture, so `A, B, a, b` where it used to be `a, A, b, B`.
+- `Contains` formats numbers, dates and other non-string values in the invariant culture instead of the current one. On a collection property it throws `ArgumentException`; it used to search the name of the collection's type. A collection as the value throws too.
+- A number for an enum property is checked like one for an integer property: out-of-range and fractional values throw `ArgumentException`, where an out-of-range one used to wrap around, and `1.0` matches `1`, where it used to throw.
+- The async overloads observe their `CancellationToken`; they used to ignore it.
+- The handler constructors throw `ArgumentNullException` for a `null` store. They used to accept it and throw `NullReferenceException` on first use.
+- `UnitOfWork<TScope>` no longer requires `TScope : new()`.
+- `SaveChanges` updates the staged entities in place. A read running at the same time could see them all missing for a moment.
 
 Upgrading to 10.5.0:
 

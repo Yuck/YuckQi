@@ -4,9 +4,23 @@ An `IMapper` implementation backed by the [Mapster](https://www.nuget.org/packag
 
 ## Key Types
 
-- **`DefaultMapper`** &ndash; implements `IMapper` by delegating to a Mapster `IMapper` instance; `Map` requires non-null sources and throws if the mapped result is null, `MapOrNull` short-circuits null sources to null, or to the existing destination for the overloads that take one; accepts an optional `TypeAdapterConfig` (defaults to the global configuration when null)
+- **`DefaultMapper`** &ndash; implements `IMapper` by delegating to a Mapster `IMapper` instance; `Map` requires non-null sources and throws if the mapped result is null, `MapOrNull` short-circuits null sources to null, or to the existing destination for the overloads that take one; accepts an optional `TypeAdapterConfig` (defaults to the global configuration when null); `DefaultMapper.FromMapper` wraps a Mapster `IMapper` you already have
 
 The non-generic overloads check their type arguments before mapping. A source that is not an instance of `sourceType`, or a destination that is not an instance of `destinationType`, throws an `ArgumentException` naming the parameter and both types. Derived types, interface implementations and boxed values for a `Nullable<T>` type pass the check. `MapOrNull` with a null source maps nothing, so it does not check the type arguments.
+
+### Mappings that use dependency injection
+
+`new DefaultMapper(configuration)` uses a plain Mapster `Mapper`, so a mapping that calls `MapContext.Current.GetService<T>()` fails. For those mappings, register Mapster's `ServiceMapper` from [Mapster.DependencyInjection](https://www.nuget.org/packages/Mapster.DependencyInjection) and wrap it:
+
+```csharp
+services.AddSingleton(configuration);
+services.AddScoped<MapsterMapper.IMapper, ServiceMapper>();
+services.AddScoped<IMapper>(t => DefaultMapper.FromMapper(t.GetRequiredService<MapsterMapper.IMapper>()));
+```
+
+Upgrading to 10.6.0:
+
+- `DefaultMapper.FromMapper` is new.
 
 Upgrading to 10.5.0:
 

@@ -340,6 +340,22 @@ public class SqlGeneratorTests
     }
 
     [Test]
+    public void GenerateGetQuery_WithNullValues_ParameterNamesMatchDynamicParameters()
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>();
+        var parameters = new[] { new FilterCriteria("Name", null), new FilterCriteria("Name", FilterOperation.NotEqual, null), new FilterCriteria("Id", FilterOperation.GreaterThan, null), new FilterCriteria("Id", 1) };
+        var sql = generator.GenerateGetQuery(parameters);
+        var bound = parameters.ToDynamicParameters().ParameterNames.ToList();
+        var referenced = Regex.Matches(sql, @"@(p\d+(?:_\d+)?)\b").Select(t => t.Groups[1].Value).ToList();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(bound, Is.EqualTo(new[] { "p3" }));
+            Assert.That(referenced, Is.EqualTo(bound));
+        }
+    }
+
+    [Test]
     public void GenerateGetQuery_ParameterNames_MatchDynamicParameters()
     {
         var generator = new SqlGenerator<SurLaTableRecord>();
@@ -389,6 +405,16 @@ public class SqlGeneratorTests
         var sql = generator.GenerateSearchQuery(parameters, page, sort).Replace(Environment.NewLine, " ");
 
         Assert.That(sql, Is.EqualTo("select \"odd\"\"name\" \"Name\" from \"QuotedColumn\" limit 10 offset 0;"));
+    }
+
+    [Test]
+    public void GenerateSearchQuery_WithSorts_OrdersNullsLowest()
+    {
+        var generator = new SqlGenerator<SortableRecord>();
+        var sort = new List<SortCriteria> { new("Age", SortOrder.Ascending), new("Nickname", SortOrder.Descending), new("Name", SortOrder.Ascending), new("Id", SortOrder.Ascending) };
+        var sql = generator.GenerateSearchQuery([], new Page(1, 10), sort).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Does.Contain("order by \"Age\" nulls first, \"Nickname\" desc nulls last, \"Name\", \"Id\" "));
     }
 
     [Test]
@@ -504,6 +530,17 @@ public class SqlGeneratorTests
 
         [Column("display_name")]
         public String DisplayName { get; set; } = String.Empty;
+    }
+
+    public class SortableRecord
+    {
+        public Int32 Id { get; set; }
+
+        public Int32? Age { get; set; }
+
+        public String Name { get; set; } = String.Empty;
+
+        public String? Nickname { get; set; }
     }
 
     [Table("QuotedColumn")]

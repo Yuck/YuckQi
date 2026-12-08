@@ -91,7 +91,7 @@ public class UnitOfWorkTests
     }
 
     [Test]
-    public void SaveChanges_AfterDispose_ThrowsInvalidOperationException()
+    public void ScopeAndSaveChanges_AfterDispose_ThrowObjectDisposedException()
     {
         var session = new Mock<IAsyncDocumentSession>();
         var store = new Mock<IDocumentStore>();
@@ -104,7 +104,11 @@ public class UnitOfWorkTests
 
         uow.Dispose();
 
-        Assert.Throws<InvalidOperationException>(() => uow.SaveChanges());
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<ObjectDisposedException>(() => _ = uow.Scope);
+            Assert.Throws<ObjectDisposedException>(() => uow.SaveChanges());
+        }
     }
 
     [Test]

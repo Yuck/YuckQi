@@ -385,7 +385,7 @@ public class SearchHandlerTests
     }
 
     [Test]
-    public void Search_UnsupportedFilterOperation_ThrowsNotSupportedException()
+    public void Search_UndefinedFilterOperation_ThrowsArgumentException()
     {
         var entities = new ConcurrentDictionary<Int32, SurLaTable>();
         var creator = new CreationHandler<SurLaTable, Int32, Object>(entities);
@@ -398,7 +398,7 @@ public class SearchHandlerTests
         var page = new Page(1, 50);
         var sort = new[] { new SortCriteria("Identifier", SortOrder.Ascending) };
 
-        Assert.Throws<NotSupportedException>(Act);
+        Assert.Throws<ArgumentException>(Act);
 
         return;
 

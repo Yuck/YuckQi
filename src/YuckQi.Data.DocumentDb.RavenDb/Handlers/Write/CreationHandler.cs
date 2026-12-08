@@ -15,6 +15,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
 {
     public override IEnumerable<TDomainEntity> Create(IEnumerable<TDomainEntity> entities, TScope? scope)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         return Task.Run(() => Create(entities, scope, CancellationToken.None)).GetAwaiter().GetResult();
@@ -22,6 +23,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
 
     public override async Task<IEnumerable<TDomainEntity>> Create(IEnumerable<TDomainEntity> entities, TScope? scope, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         typeof(TDocument).ThrowIfSessionMismatch(scope);
@@ -113,11 +115,11 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
         return documents;
     }
 
-    private static TIdentifier? ReadIdentifier(TDocument document)
+    private static TIdentifier? ReadIdentifier(TDocument document, IAsyncDocumentSession scope)
     {
         try
         {
-            return document.GetIdentifier<TDocument, TIdentifier>();
+            return document.GetIdentifier<TDocument, TIdentifier>(scope.Advanced.DocumentStore.Conventions);
         }
         catch (InvalidOperationException exception)
         {
@@ -131,7 +133,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
 
         if (IsIdentifierSet(entity.Identifier))
         {
-            document.SetDocumentId(entity.Identifier);
+            document.SetDocumentId(entity.Identifier, scope.Advanced.DocumentStore.Conventions);
 
             await StoreOrThrow(() => scope.StoreAsync(document, String.Empty, entity.Identifier.ToDocumentId(), cancellationToken));
 
@@ -140,7 +142,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
 
         await StoreOrThrow(() => scope.StoreAsync(document, cancellationToken));
 
-        var identifier = ReadIdentifier(document);
+        var identifier = ReadIdentifier(document, scope);
         if (IsIdentifierSet(identifier))
             return identifier;
 

@@ -20,10 +20,10 @@ Pipeline behaviors are organized by purpose in subfolders and namespaces:
 - **`CacheKey`** &ndash; value object wrapping a cache key string, with implicit conversions to/from `String`
 - **`DistributedCacheInvalidationBehavior<TRequest, TResponse>`** &ndash; Removes keys from `IDistributedCache` after the handler runs when `TResponse` implements `IHasCacheInvalidationKeys`; expands seeds through required `ICacheDependencyGraph`
 - **`DistributedCachingBehavior<TRequest, TResponse>`** &ndash; Uses `IDistributedCache` to cache responses for cacheable requests; configured through `DistributedCachingBehaviorOptions`
-- **`DistributedCachingBehaviorOptions`** &ndash; `CacheDuration` (absolute expiration; `null` for none) and `SerializerOptions` (`JsonSerializerOptions` used to store and read responses; `null` uses System.Text.Json defaults plus the `YuckQi.Domain.Validation` result converters). Has a parameterless constructor and settable properties, so it works with `services.Configure<T>(...)` and configuration binding
+- **`DistributedCachingBehaviorOptions`** &ndash; `CacheDuration` (absolute expiration, must be positive; `null` for none) and `SerializerOptions` (`JsonSerializerOptions` used to store and read responses; `null` uses System.Text.Json defaults plus the `YuckQi.Domain.Validation` result converters). Has a parameterless constructor and settable properties, so it works with `services.Configure<T>(...)` and configuration binding
 - **`MemoryCacheInvalidationBehavior<TRequest, TResponse>`** &ndash; Removes keys from `IMemoryCache` after the handler runs when `TResponse` implements `IHasCacheInvalidationKeys`; expands seeds through required `ICacheDependencyGraph`
 - **`MemoryCachingBehavior<TRequest, TResponse>`** &ndash; Uses `IMemoryCache` to cache responses for cacheable requests; configured through `MemoryCachingBehaviorOptions`
-- **`MemoryCachingBehaviorOptions`** &ndash; `CacheDuration` (absolute expiration; `null` for none), `SerializerOptions` (`JsonSerializerOptions` used to snapshot responses; `null` uses System.Text.Json defaults plus the `YuckQi.Domain.Validation` result converters) and `Size` (the entry's `MemoryCacheEntryOptions.Size`, default `1`, must not be negative; counts against `MemoryCacheOptions.SizeLimit`; each resource's generation token adds a further `1`). Has a parameterless constructor and settable properties, so it works with `services.Configure<T>(...)` and configuration binding
+- **`MemoryCachingBehaviorOptions`** &ndash; `CacheDuration` (absolute expiration, must be positive; `null` for none), `SerializerOptions` (`JsonSerializerOptions` used to snapshot responses; `null` uses System.Text.Json defaults plus the `YuckQi.Domain.Validation` result converters) and `Size` (the entry's `MemoryCacheEntryOptions.Size`, default `1`, must not be negative; counts against `MemoryCacheOptions.SizeLimit`; each resource's generation token adds a further `1`). Has a parameterless constructor and settable properties, so it works with `services.Configure<T>(...)` and configuration binding
 
 **Caching dependency graph** (`YuckQi.Application.Core.Behaviors.Caching.DependencyGraph`)
 
@@ -48,8 +48,14 @@ Pipeline behaviors are organized by purpose in subfolders and namespaces:
 
 **Validation** (`YuckQi.Application.Core.Behaviors.Validation`)
 
-- **`ValidationResponse`** / **`ValidationResponse<T>`** &ndash; recommended Mediator `TResponse` for use with `ValidationBehavior`. Implements `IHasValidationResults`. On validation failure the behavior returns `new ValidationResponse` / `new ValidationResponse<T> { ValidationResults = … }` with `Value` left null; on success handlers return the envelope with `Value` set. Keep payload/`T` free of validation concerns (and free of the `new()` constraint), so `required` members on payloads remain valid.
+- **`ValidationResponse`** / **`ValidationResponse<T>`** &ndash; recommended Mediator `TResponse` for use with `ValidationBehavior`. Implements `IHasValidationResults`. On validation failure the behavior returns `new ValidationResponse` / `new ValidationResponse<T> { ValidationResults = … }` with `Value` left null; on success handlers return the envelope with `Value` set. Keep payload/`T` free of validation concerns (and free of the `new()` constraint), so `required` members on payloads remain valid. Two responses are equal when their `Value` and their `ValidationResults`, compared item by item in order, are equal.
 - **`ValidationBehavior<TRequest, TResponse>`** &ndash; Runs FluentValidation validators and short-circuits on error when `TResponse` implements `IHasValidationResults` (prefer `ValidationResponse` / `ValidationResponse<T>` as `TResponse`). Validators are resolved as `IEnumerable<IValidator<TRequest>>`, the service type that `AddValidatorsFromAssembly` / `AddValidatorsFromAssemblyContaining` register, and run one at a time in registration order, so validators can share a scoped `DbContext` or connection. Only results that have details are reported, as plain `Result` instances that carry the details but not the request. When none of them has an error, the handler runs and the behavior returns a shallow copy of its response with those results (warnings) appended to `ValidationResults`. The handler's own instance is not changed, so a response held in a cache or shared between requests does not pick up warnings. A `null` response is returned as is.
+
+Upgrading to 10.6.0:
+
+- `MemoryCachingBehaviorOptions.CacheDuration` and `DistributedCachingBehaviorOptions.CacheDuration` throw `ArgumentOutOfRangeException` when set to zero or less. Such a value used to be accepted, and every cached request then threw after its handler had run. Use `null` for no expiration.
+- `CacheKeyFactory.TryParse` rejects lowercase escapes such as `%3a`, which `Create` never writes. A hand-written key that uses them is treated as an opaque key.
+- `ValidationResponse` and `ValidationResponse<T>` equality compares `ValidationResults` item by item, in order, instead of by reference.
 
 Upgrading to 10.5.0:
 
@@ -113,7 +119,7 @@ CacheKeyFactory.Create("order", orderId, ("customer", customerId));
 
 `CacheKeyFactory` makes keys that mean the same thing compare equal on every node:
 
-- `%`, `:`, `;`, `=` and `#` inside a segment are percent-escaped (`%25`, `%3A`, `%3B`, `%3D`, `%23`), so any identifier or parameter value round-trips through `Create` and `TryParse`: `Create("order", "A;region=eu")` is `order:A%3Bregion%3Deu`.
+- `%`, `:`, `;`, `=` and `#` inside a segment are percent-escaped with uppercase digits (`%25`, `%3A`, `%3B`, `%3D`, `%23`), so any identifier or parameter value round-trips through `Create` and `TryParse`: `Create("order", "A;region=eu")` is `order:A%3Bregion%3Deu`.
 - Identifiers and parameter values are formatted with `CultureInfo.InvariantCulture` (`IFormattable`), and dates and times with the round-trip `"O"` format, so `1.5m` is always `1.5`.
 - Parameters are sorted by name (ordinal), so the order they are passed in does not matter. A name may appear once.
 

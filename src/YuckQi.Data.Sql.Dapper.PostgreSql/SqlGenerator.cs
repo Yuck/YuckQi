@@ -27,9 +27,13 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
         { typeof(Int16), DbType.Int16 },
         { typeof(Int32), DbType.Int32 },
         { typeof(Int64), DbType.Int64 },
+        { typeof(SByte), DbType.Int16 },
         { typeof(Single), DbType.Single },
         { typeof(String), DbType.AnsiString },
-        { typeof(TimeOnly), DbType.Time }
+        { typeof(TimeOnly), DbType.Time },
+        { typeof(UInt16), DbType.Int32 },
+        { typeof(UInt32), DbType.Int64 },
+        { typeof(UInt64), DbType.Int64 }
     });
 
     private static readonly FilterParameterNames ParameterNames = new();
@@ -223,7 +227,7 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
 
     private String BuildOrderSql(IEnumerable<SortCriteria> sort)
     {
-        var sorting = String.Join(", ", sort.Select(t => $"{BuildColumnSql(t.Expression)}{(t.Order == SortOrder.Descending ? " desc" : String.Empty)}"));
+        var sorting = String.Join(", ", sort.Select(BuildSortSql));
         if (! String.IsNullOrWhiteSpace(sorting))
             return $"order by {sorting}";
 
@@ -237,6 +241,18 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
     private static String BuildParameterSql(String name)
     {
         return $"@{name}";
+    }
+
+    private String BuildSortSql(SortCriteria criteria)
+    {
+        var property = _schema.GetProperty(criteria.Expression);
+        var column = BuildColumnSql(property);
+        var isNullable = _schema.IsNullable(property);
+
+        if (criteria.Order == SortOrder.Descending)
+            return isNullable ? $"{column} desc nulls last" : $"{column} desc";
+
+        return isNullable ? $"{column} nulls first" : column;
     }
 
     private String BuildTableSql()

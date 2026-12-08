@@ -164,7 +164,7 @@ internal static class FilterCriteriaExtensions
         if (value is null)
             throw new ArgumentException($"{nameof(value)} is required for {nameof(FilterOperation.Contains)}.");
 
-        var text = Convert.ToString(value) ?? String.Empty;
+        var text = Convert.ToString(value, CultureInfo.InvariantCulture) ?? String.Empty;
         var instance = property.Type == typeof(String)
                            ? (Expression) property
                            : Expression.Call(property, nameof(ToString), Type.EmptyTypes);

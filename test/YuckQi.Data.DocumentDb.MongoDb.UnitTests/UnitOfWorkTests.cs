@@ -123,7 +123,7 @@ public class UnitOfWorkTests
     }
 
     [Test]
-    public void SaveChanges_AfterDispose_ThrowsInvalidOperationException()
+    public void SaveChanges_AfterDispose_ThrowsObjectDisposedException()
     {
         var session = new Mock<IClientSessionHandle>();
         var client = new Mock<IMongoClient>();
@@ -136,11 +136,11 @@ public class UnitOfWorkTests
         _ = uow.Scope;
         uow.Dispose();
 
-        Assert.Throws<InvalidOperationException>(() => uow.SaveChanges());
+        Assert.Throws<ObjectDisposedException>(() => uow.SaveChanges());
     }
 
     [Test]
-    public void Scope_AfterDispose_ThrowsInvalidOperationException()
+    public void Scope_AfterDispose_ThrowsObjectDisposedException()
     {
         var session = new Mock<IClientSessionHandle>();
         var client = new Mock<IMongoClient>();
@@ -153,7 +153,7 @@ public class UnitOfWorkTests
         _ = uow.Scope;
         uow.Dispose();
 
-        Assert.Throws<InvalidOperationException>(() => _ = uow.Scope);
+        Assert.Throws<ObjectDisposedException>(() => _ = uow.Scope);
     }
 
     [Test]
@@ -477,7 +477,7 @@ public class UnitOfWorkTests
 
         session.Verify(t => t.AbortTransaction(It.IsAny<CancellationToken>()), Times.Never);
         session.Verify(t => t.Dispose(), Times.Never);
-        Assert.Throws<InvalidOperationException>(() => _ = uow.Scope);
+        Assert.Throws<ObjectDisposedException>(() => _ = uow.Scope);
 
         commit.SetResult();
         await saving;
@@ -503,7 +503,7 @@ public class UnitOfWorkTests
         var saving = uow.SaveChanges(CancellationToken.None);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => uow.SaveChanges(CancellationToken.None));
-        Assert.Throws<InvalidOperationException>(() => uow.SaveChanges());
+        Assert.That(() => uow.SaveChanges(), Throws.InvalidOperationException.With.Message.Contains("still committing"));
 
         commit.SetResult();
         await saving;
@@ -539,14 +539,14 @@ public class UnitOfWorkTests
     }
 
     [Test]
-    public async Task SaveChanges_WithCancellationToken_AfterDispose_ThrowsInvalidOperationException()
+    public async Task SaveChanges_WithCancellationToken_AfterDispose_ThrowsObjectDisposedException()
     {
         var client = new Mock<IMongoClient>();
         var uow = new UnitOfWork(client.Object);
 
         uow.Dispose();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => uow.SaveChanges(CancellationToken.None));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => uow.SaveChanges(CancellationToken.None));
     }
 
     [Test]

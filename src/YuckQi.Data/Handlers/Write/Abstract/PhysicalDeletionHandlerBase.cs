@@ -11,6 +11,7 @@ public abstract class PhysicalDeletionHandlerBase<TDomainEntity, TIdentifier, TS
 {
     public TDomainEntity Delete(TDomainEntity entity, TScope? scope)
     {
+        ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(scope);
 
         return DoDelete(entity, scope) ? entity : throw new PhysicalDeletionException<TDomainEntity, TIdentifier>(entity.Identifier);
@@ -18,6 +19,7 @@ public abstract class PhysicalDeletionHandlerBase<TDomainEntity, TIdentifier, TS
 
     public async Task<TDomainEntity> Delete(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(scope);
 
         return await DoDelete(entity, scope, cancellationToken) ? entity : throw new PhysicalDeletionException<TDomainEntity, TIdentifier>(entity.Identifier);

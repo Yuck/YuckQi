@@ -59,19 +59,28 @@ public sealed class DbTypeMap(IEnumerable<KeyValuePair<Type, DbType>> dictionary
             (Boolean boolean, DbType.Decimal) => boolean ? 1M : 0M,
             (DateOnly date, DbType.Date or DbType.DateTime or DbType.DateTime2) => date.ToDateTime(TimeOnly.MinValue),
             (Guid guid, DbType.Binary) => guid.ToByteArray(),
+            (SByte number, DbType.Int16) => (Int16) number,
             (TimeOnly time, DbType.Time) => time.ToTimeSpan(),
+            (UInt16 number, DbType.Int32) => (Int32) number,
+            (UInt32 number, DbType.Int64) => (Int64) number,
+            (UInt64 number, DbType.Decimal) => (Decimal) number,
+            (UInt64 number, DbType.Int64) => checked((Int64) number),
             _ => value
         };
     }
 
     private static DbType GetDefaultDbType(Type type)
     {
-        if (type == typeof(Int16))
+        if (type == typeof(Byte))
+            return DbType.Byte;
+        if (type == typeof(Int16) || type == typeof(SByte))
             return DbType.Int16;
-        if (type == typeof(Int32))
+        if (type == typeof(Int32) || type == typeof(UInt16))
             return DbType.Int32;
-        if (type == typeof(Int64))
+        if (type == typeof(Int64) || type == typeof(UInt32))
             return DbType.Int64;
+        if (type == typeof(UInt64))
+            return DbType.Decimal;
         if (type == typeof(Guid))
             return DbType.Guid;
         if (type == typeof(String))
@@ -98,8 +107,16 @@ public sealed class DbTypeMap(IEnumerable<KeyValuePair<Type, DbType>> dictionary
             return dbType is DbType.Date or DbType.DateTime or DbType.DateTime2;
         if (type == typeof(Guid))
             return dbType is DbType.Binary;
+        if (type == typeof(SByte))
+            return dbType is DbType.Int16;
         if (type == typeof(TimeOnly))
             return dbType is DbType.Time;
+        if (type == typeof(UInt16))
+            return dbType is DbType.Int32;
+        if (type == typeof(UInt32))
+            return dbType is DbType.Int64;
+        if (type == typeof(UInt64))
+            return dbType is DbType.Decimal or DbType.Int64;
 
         return false;
     }

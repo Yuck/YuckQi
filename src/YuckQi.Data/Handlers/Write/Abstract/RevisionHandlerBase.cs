@@ -22,6 +22,7 @@ public abstract class RevisionHandlerBase<TDomainEntity, TIdentifier, TScope, TD
 
     public virtual IEnumerable<TDomainEntity> Revise(IEnumerable<TDomainEntity> entities, TScope? scope)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         return entities.Select(entity => Revise(entity, scope)).ToList();
@@ -36,6 +37,7 @@ public abstract class RevisionHandlerBase<TDomainEntity, TIdentifier, TScope, TD
 
     public virtual async Task<IEnumerable<TDomainEntity>> Revise(IEnumerable<TDomainEntity> entities, TScope? scope, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         var results = new List<TDomainEntity>();
@@ -52,6 +54,8 @@ public abstract class RevisionHandlerBase<TDomainEntity, TIdentifier, TScope, TD
 
     protected TDomainEntity PreProcess(TDomainEntity entity)
     {
+        ArgumentNullException.ThrowIfNull(entity);
+
         if (_options.RevisionMomentAssignment == PropertyHandling.Auto)
             entity.RevisionMoment = DateTime.UtcNow;
         else

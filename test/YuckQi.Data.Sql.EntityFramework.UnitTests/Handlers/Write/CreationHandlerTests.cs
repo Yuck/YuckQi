@@ -11,6 +11,20 @@ namespace YuckQi.Data.Sql.EntityFramework.UnitTests.Handlers.Write;
 public class CreationHandlerTests
 {
     [Test]
+    public async Task Create_WhenMappingReturnsNull_ThrowsRecordMappingException()
+    {
+        var options = new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var context = new TestDbContext(options);
+        var handler = new CreationHandler<Customer, Int32, TestDbContext, CustomerRecord>(null, new Mock<IMapper>().Object);
+        var entity = new Customer { Identifier = 1, Name = "Ada" };
+
+        var exception = Assert.Throws<RecordMappingException<Customer, CustomerRecord>>(() => handler.Create(entity, context));
+        await Assert.ThrowsAsync<RecordMappingException<Customer, CustomerRecord>>(() => handler.Create(entity, context, CancellationToken.None));
+
+        Assert.That(exception?.Message, Does.Contain(nameof(Customer)).And.Contain(nameof(CustomerRecord)));
+    }
+
+    [Test]
     public void DefaultConstructor_CreatesInstance()
     {
         var handler = new CreationHandler<SurLaTableRecord, Int32, TestDbContext>();

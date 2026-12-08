@@ -339,6 +339,22 @@ public class SqlGeneratorTests
     }
 
     [Test]
+    public void GenerateGetQuery_WithNullValues_ParameterNamesMatchDynamicParameters()
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>();
+        var parameters = new[] { new FilterCriteria("Name", null), new FilterCriteria("Name", FilterOperation.NotEqual, null), new FilterCriteria("Id", FilterOperation.GreaterThan, null), new FilterCriteria("Id", 1) };
+        var sql = generator.GenerateGetQuery(parameters);
+        var bound = parameters.ToDynamicParameters().ParameterNames.ToList();
+        var referenced = Regex.Matches(sql, @"@(p\d+(?:_\d+)?)\b").Select(t => t.Groups[1].Value).ToList();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(bound, Is.EqualTo(new[] { "p3" }));
+            Assert.That(referenced, Is.EqualTo(bound));
+        }
+    }
+
+    [Test]
     public void GenerateGetQuery_ParameterNames_MatchDynamicParameters()
     {
         var generator = new SqlGenerator<SurLaTableRecord>();

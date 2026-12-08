@@ -19,7 +19,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope>(ISqlGenerator 
 
 public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TRecord>(ISqlGenerator sqlGenerator, IReadOnlyDictionary<Type, DbType>? dbTypeMap = null, IMapper? mapper = null, Func<TIdentifier, Object?>? identifierConverter = null) : RetrievalHandlerBase<TDomainEntity, TIdentifier, TScope?, TRecord>(mapper) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IDbTransaction?
 {
-    private readonly DbTypeMap _dbTypeMap = new(dbTypeMap ?? sqlGenerator.DbTypeMap);
+    private readonly DbTypeMap _dbTypeMap = sqlGenerator is not null ? new(dbTypeMap ?? sqlGenerator.DbTypeMap) : throw new ArgumentNullException(nameof(sqlGenerator));
     private readonly RecordParameters<TRecord> _parameters = new(RecordSchema<TRecord>.Default, new DbTypeMap(dbTypeMap ?? sqlGenerator.DbTypeMap), sqlGenerator.ParameterNaming);
 
     public RetrievalHandler(ISqlGenerator sqlGenerator, IMapper mapper, Func<TIdentifier, Object?>? identifierConverter = null) : this(sqlGenerator, null, mapper, identifierConverter) { }

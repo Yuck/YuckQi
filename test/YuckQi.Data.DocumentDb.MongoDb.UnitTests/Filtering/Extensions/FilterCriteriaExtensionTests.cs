@@ -284,12 +284,12 @@ public class FilterCriteriaExtensionTests
 
     [Test]
     [SetCulture("de-DE")]
-    public void FilterCriteria_Contains_WithNonStringValue_UsesCurrentCulture()
+    public void FilterCriteria_Contains_WithNonStringValue_UsesInvariantCulture()
     {
         var criteria = new[] { new FilterCriteria("Name", FilterOperation.Contains, 1.5m) };
         var pattern = Render(criteria)["Name"].AsBsonRegularExpression.Pattern;
 
-        Assert.That(pattern, Is.EqualTo("1,5"));
+        Assert.That(pattern, Is.EqualTo(@"1\.5"));
     }
 
     [Test]

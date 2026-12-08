@@ -25,17 +25,22 @@ public class FilterCriteriaExtensionTests
     }
 
     [Test]
-    public void FilterCriteria_SingleNullValue_IsValid()
+    public void FilterCriteria_NullValue_IsNotBoundAndKeepsPosition()
     {
-        var criteria = new[] { new FilterCriteria("thing", null) };
+        var criteria = new[] { new FilterCriteria("thing", null), new FilterCriteria("age", FilterOperation.NotEqual, null), new FilterCriteria("size", FilterOperation.GreaterThan, null), new FilterCriteria("other", 1) };
         var parameters = criteria.ToDynamicParameters();
 
-        Assert.Multiple(() =>
-        {
-            Assert.That(parameters.ParameterNames.Count(), Is.EqualTo(1));
-            Assert.That(parameters.ParameterNames.First(), Is.EqualTo("p0"));
-            Assert.That(parameters.Get<Object>("p0"), Is.Null);
-        });
+        Assert.That(parameters.ParameterNames, Is.EqualTo(new[] { "p3" }));
+    }
+
+    [Test]
+    [SetCulture("sv-SE")]
+    public void FilterCriteria_ContainsOperation_FormatsValueInvariantly()
+    {
+        var criteria = new[] { new FilterCriteria("price", FilterOperation.Contains, -1.5m) };
+        var parameters = criteria.ToDynamicParameters();
+
+        Assert.That(parameters.Get<Object>("p0"), Is.EqualTo("%-1.5%"));
     }
 
     [Test]
@@ -168,11 +173,7 @@ public class FilterCriteriaExtensionTests
         var criteria = new[] { new FilterCriteria("thing", null) };
         var parameters = criteria.ToDynamicParameters(dbTypeMap);
 
-        Assert.Multiple(() =>
-        {
-            Assert.That(parameters.ParameterNames.Count(), Is.EqualTo(1));
-            Assert.That(parameters.Get<Object>("p0"), Is.Null);
-        });
+        Assert.That(parameters.ParameterNames, Is.Empty);
     }
 
     [Test]

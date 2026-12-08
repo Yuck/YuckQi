@@ -2,8 +2,8 @@ using System.Data;
 using Moq;
 using NUnit.Framework;
 using YuckQi.Data.Exceptions;
+using YuckQi.Data.Handlers.Write.Options;
 using YuckQi.Data.Sql.Dapper.Abstract.Interfaces;
-using YuckQi.Data.Sql.Dapper.Exceptions;
 using YuckQi.Data.Sql.Dapper.Handlers.Write;
 using YuckQi.Data.Sql.Dapper.Schema;
 using YuckQi.Data.Sql.Dapper.Schema.Attributes;
@@ -237,6 +237,36 @@ public class CreationHandlerTests
             Assert.That(result.Identifier, Is.Not.EqualTo(Guid.Empty));
             Assert.That(connection.Commands.Single().ValueOf("Identifier"), Is.EqualTo(result.Identifier));
         });
+    }
+
+    [Test]
+    public void Create_WithEmptyGuidIdentifierAndDefaultIdentifierAllowed_InsertsEmptyGuid()
+    {
+        var connection = new RecordingDbConnection();
+        var handler = new CreationHandler<Badge, Guid, IDbTransaction>(CreateSqlGenerator(), DbTypeMap, new CreationOptions<Guid>(allowDefaultIdentifier: true));
+
+        var result = handler.Create(new Badge { Name = "Gold" }, connection.BeginRecordingTransaction());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Identifier, Is.EqualTo(Guid.Empty));
+            Assert.That(connection.Commands.Single().ValueOf("Identifier"), Is.EqualTo(Guid.Empty));
+        }
+    }
+
+    [Test]
+    public async Task CreateAsync_WithEmptyGuidIdentifierAndDefaultIdentifierAllowed_InsertsEmptyGuid()
+    {
+        var connection = new RecordingDbConnection();
+        var handler = new CreationHandler<Badge, Guid, IDbTransaction>(CreateSqlGenerator(), DbTypeMap, new CreationOptions<Guid>(allowDefaultIdentifier: true));
+
+        var result = await handler.Create(new Badge { Name = "Gold" }, connection.BeginRecordingTransaction(), CancellationToken.None);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Identifier, Is.EqualTo(Guid.Empty));
+            Assert.That(connection.Commands.Single().ValueOf("Identifier"), Is.EqualTo(Guid.Empty));
+        }
     }
 
     [Test]

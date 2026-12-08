@@ -39,7 +39,7 @@ The database-specific `SqlGenerator`s build every statement, reads and writes al
 - **Columns** &ndash; `[Column("name")]`, defaulting to the property name. Selected columns are aliased back to the property name.
 - **Mapped properties** &ndash; public instance properties with a setter (including `init`), an auto-property backing field, or a name matching a constructor parameter (ignoring case, as Dapper's constructor mapping does), so `class R(Int32 id) { public Int32 Id => id; }` is mapped. `[NotMapped]` properties, other computed properties such as `String Display => ...`, static properties and indexers are not mapped. Properties of any type are mapped, including `DateOnly`, `TimeOnly` and collections such as `IReadOnlyList<Guid>`, with no `[Editable(true)]` needed; mark navigation properties `[NotMapped]`.
 - **Key** &ndash; the mapped properties marked `[Key]`, or the property named `Id` (ignoring case) when none is marked. Several `[Key]` properties make a composite key. A domain entity used as its own record (no separate `TRecord`) with neither uses its `Identifier` property as the key, in an `Identifier` column; when it has a mapped `[Key]` or `Id` property, `Identifier` is not mapped at all, so the table needs only one key column. An `Id` that is `[NotMapped]` or computed, such as `Guid Id => Identifier`, doesn't count, so `Identifier` stays the key. Get-by-identifier, revise and delete filter on every key column, and throw `InvalidOperationException` for a record with no key.
-- **Generated key** &ndash; a single key the database assigns: an `Int16`, `Int32` or `Int64` key (or a value object wrapping one) unless it or the record class is marked `[Required]`, or any key marked `[IgnoreInsert]`, `[ReadOnly(true)]` or `[Editable(false)]`. See [Generated Keys](#generated-keys).
+- **Generated key** &ndash; a single key the database assigns: a 16-, 32- or 64-bit integer key, signed or unsigned (or a value object wrapping one), unless it or the record class is marked `[Required]`, or any key marked `[IgnoreInsert]`, `[ReadOnly(true)]` or `[Editable(false)]`. See [Generated Keys](#generated-keys).
 - **Selected columns** &ndash; every mapped property except `[IgnoreSelect]` ones.
 - **Inserted columns** &ndash; every mapped property, key included, except a generated key and `[IgnoreInsert]`, `[ReadOnly(true)]` and `[Editable(false)]` ones.
 - **Updated columns** &ndash; every mapped property except the key, `[IgnoreUpdate]`, `[ReadOnly(true)]` and `[Editable(false)]` ones.
@@ -57,7 +57,7 @@ The database-specific `SqlGenerator`s build every statement, reads and writes al
 
 Parameters are named after their property, except on Oracle, which numbers them (`:c0`, `:c1`); see `ParameterNaming`.
 
-`Create` sets the entity's `Identifier` and returns the entity. A single key that isn't generated, holds a `Guid` (directly or in a value object) and is empty, `Guid.Empty` or `null`, is first given a new `Guid.CreateVersion7()` value, as SimpleCRUD did: the record's key property is set and inserted, and `Create` returns it as the identifier. A key with no setter is inserted as it is. `Create`, `Revise` and `Delete` throw `CreationException`, `RevisionException` and `PhysicalDeletionException` when no row is affected, and a `RecordMappingException<TDomainEntity, TRecord>` (an `InvalidOperationException`) naming both types when the mapper returns `null` for the entity, before anything is sent. Every handler throws `CompletedTransactionException` when the transaction no longer has a connection because it was already committed or rolled back.
+`Create` sets the entity's `Identifier` and returns the entity. A single key that isn't generated, holds a `Guid` (directly or in a value object) and is empty, `Guid.Empty` or `null`, is first given a new `Guid.CreateVersion7()` value, as SimpleCRUD did: the record's key property is set and inserted, and `Create` returns it as the identifier. A key with no setter is inserted as it is, and so is `Guid.Empty` when `CreationOptions` is created with `allowDefaultIdentifier: true`. `Create`, `Revise` and `Delete` throw `CreationException`, `RevisionException` and `PhysicalDeletionException` when no row is affected, and a `RecordMappingException<TDomainEntity, TRecord>` (an `InvalidOperationException`) naming both types when the mapper returns `null` for the entity, before anything is sent. Every handler throws `CompletedTransactionException` when the transaction no longer has a connection because it was already committed or rolled back.
 
 ### Generated Keys
 
@@ -93,7 +93,7 @@ var order = retrieval.Get(new OrderKey(id), transaction);
 
 ### Record Values and Keys
 
-Record values are bound by property name, or by position on Oracle. Key values, whether inserted or in a `WHERE` clause, are bound like filter values: with the `DbType` their CLR type has in the handler's `DbTypeMap`, converted as in [Filter Parameter Types](#filter-parameter-types). Column values written by insert and update use the `DbTypeMap` only when its entry needs a different CLR value (`DateOnly`, `TimeOnly`, `Guid` as `Binary`, `Boolean` as a number), so `DateOnly` and `TimeOnly` columns need no type handler; every other value is left to Dapper and the database provider. The map applies even when a Dapper `SqlMapper.TypeHandler` is registered for the type, because Dapper doesn't call type handlers for `DateOnly`, `TimeOnly`, `Guid` or `Boolean` parameters. Collections such as `IReadOnlyList<Guid>` are passed to Dapper unchanged: Npgsql receives them as one array parameter (`uuid[]`), while Dapper expands them into a list of parameters on other providers, which have no array columns.
+Record values are bound by property name, or by position on Oracle. Key values, whether inserted or in a `WHERE` clause, are bound like filter values: with the `DbType` their CLR type has in the handler's `DbTypeMap`, converted as in [Filter Parameter Types](#filter-parameter-types). Column values written by insert and update use the `DbTypeMap` only when its entry needs a different CLR value (`DateOnly`, `TimeOnly`, `Guid` as `Binary`, `Boolean` as a number, `SByte` and unsigned integers as wider types), so `DateOnly` and `TimeOnly` columns need no type handler; every other value is left to Dapper and the database provider. The map applies even when a Dapper `SqlMapper.TypeHandler` is registered for the type, because Dapper doesn't call type handlers for `DateOnly`, `TimeOnly`, `Guid` or `Boolean` parameters. Collections such as `IReadOnlyList<Guid>` are passed to Dapper unchanged: Npgsql receives them as one array parameter (`uuid[]`), while Dapper expands them into a list of parameters on other providers, which have no array columns.
 
 ## Filter and Sort Names
 
@@ -101,7 +101,7 @@ Only `FilterCriteria.FieldName` and `SortCriteria.Expression` values that name a
 
 ### Filter Parameters
 
-Filter values are bound by position, not by field name: the criterion at index `i` is bound as `p{i}`, and element `j` of an `In` criterion as `p{i}_{j}` (`@p0`, `@p1_0`; `:p0` on Oracle). Several criteria on one field, such as `Age >= 18` and `Age <= 65`, each get their own parameter, and fields named after Oracle reserved words such as `Date` or `Level` bind normally. A criterion with a `null` value is written as SQL `null` but still uses its position, so later names don't shift.
+Filter values are bound by position, not by field name: the criterion at index `i` is bound as `p{i}`, and element `j` of an `In` criterion as `p{i}_{j}` (`@p0`, `@p1_0`; `:p0` on Oracle). Several criteria on one field, such as `Age >= 18` and `Age <= 65`, each get their own parameter, and fields named after Oracle reserved words such as `Date` or `Level` bind normally. A criterion with a `null` value is written as SQL `null` and not bound, but still uses its position, so later names don't shift.
 
 `In` takes a collection of values. A `String` or `Byte[]` value throws an `ArgumentException` instead of being split into characters or bytes; wrap it as `new[] { "ABC" }` to match the single value. A `null` member matches `null` values, the same as `Equal` with `null`: it is not bound, and the filter becomes `(column in (...) or column is null)`, or `(column is null)` when every member is `null`. The other members keep their positions, so `new Int32?[] { null, 5 }` binds only `p0_1`. An empty collection matches nothing.
 
@@ -115,6 +115,10 @@ Each filter value is bound with the `DbType` its CLR type has in the handler's `
 | `TimeOnly` | `Time` | `TimeSpan` |
 | `Guid` | `Binary` | `Guid.ToByteArray()` |
 | `Boolean` | `Byte`, `Int16`, `Int32`, `Int64`, `Decimal` | `1` / `0` |
+| `SByte` | `Int16` | `Int16` |
+| `UInt16` | `Int32` | `Int32` |
+| `UInt32` | `Int64` | `Int64` |
+| `UInt64` | `Decimal`, `Int64` | `Decimal` or `Int64`; a value too large for `Int64` throws `OverflowException` |
 
 Every other value is bound unchanged. Keys are bound the same way; written column values follow the narrower rule in [Record Values and Keys](#record-values-and-keys). To change one mapping, start from the provider's defaults: `new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>(), new SqlGenerator<Customer>().DbTypeMap.With(typeof(String), DbType.AnsiString))`.
 
@@ -131,17 +135,25 @@ SQL Server compares identifiers without regard to case under its default collati
 
 ### `Contains`
 
-`Contains` is a case-insensitive substring match on every provider, the same as MemDb. MySQL, Oracle and SQL Server compare `lower(column)` with `lower(value)`, so the result does not depend on the column or connection collation; PostgreSQL uses `ILIKE`. SQL Server casts the column to `nvarchar(max)` first so `text` and `ntext` columns work, and MySQL converts it to `utf8mb4` first so binary string columns are lowered too. Wildcard characters in the value are matched literally.
+`Contains` is a case-insensitive substring match on every provider, the same as MemDb. MySQL, Oracle and SQL Server compare `lower(column)` with `lower(value)`, so the result does not depend on the column or connection collation; PostgreSQL uses `ILIKE`. It is meant for text columns: a value that is not a `String` is formatted in the invariant culture, and a number or date column is compared as the text the database converts it to, which often differs. SQL Server casts the column to `nvarchar(max)` first so `text` and `ntext` columns work, and MySQL converts it to `utf8mb4` first so binary string columns are lowered too. Wildcard characters in the value are matched literally.
 
 ### Search Ordering
 
-A search with no sort criteria orders by the record's key columns so pages don't repeat or skip rows. A record with no key pages in an undefined order: SQL Server orders by `(select null)`, since it rejects `OFFSET ... FETCH` without `ORDER BY`, and the other providers emit no `ORDER BY`. A search with sort criteria uses only those criteria; include a unique column, such as the key, as the last sort when the others can tie.
+A search with no sort criteria orders by the record's key columns so pages don't repeat or skip rows. A record with no key pages in an undefined order: SQL Server orders by `(select null)`, since it rejects `OFFSET ... FETCH` without `ORDER BY`, and the other providers emit no `ORDER BY`. A search with sort criteria uses only those criteria; include a unique column, such as the key, as the last sort when the others can tie. `null` values sort first in ascending order and last in descending order on every provider, the same as MemDb; Oracle and PostgreSQL, which do the opposite by default, get `nulls first` / `nulls last` for properties that can be `null`. Keys, `[Required]` properties, non-nullable value types and reference types declared non-nullable can't, so sorting by them still uses a default index; on Oracle, which stores an empty string as `null`, every `String` that isn't a key or `[Required]` can.
 
 Upgrading to 10.6.0:
 
 - `FilterParameterNames` is now an instance class: `FilterParameterNames.ForCriterion(i)` becomes `new FilterParameterNames().ForCriterion(i)`, and the same for `ForElement`. The names are unchanged.
 - `ISqlGenerator.DbTypeMap` is now a `DbTypeMap` instead of an `IReadOnlyDictionary<Type, DbType>`. A custom generator returns `new DbTypeMap(dictionary)`.
 - The database-specific packages no longer have a `DbTypes` class. Use the generator's `DbTypeMap` (`new SqlGenerator<TRecord>().DbTypeMap`) in place of `DbTypes.Default`.
+- `RecordMappingException` moved from `YuckQi.Data.Sql.Dapper.Exceptions` to `YuckQi.Data.Exceptions`, in the YuckQi.Data package. Change the `using`.
+- A single `UInt16`, `UInt32` or `UInt64` key is now a generated key, like the signed integer keys, so `Create` leaves it out of the insert and reads it back. Mark it `[Required]` to insert the value the entity carries, as before. `Byte` and `SByte` keys, common in lookup tables, are still inserted; mark an identity one `[IgnoreInsert]`.
+- The SQL Server, PostgreSQL and Oracle generators bind `SByte` and unsigned integers as wider signed types, because their drivers reject the originals. See [Filter Parameter Types](#filter-parameter-types).
+- `RecordSchema<TRecord>` has new `IsNullable` and `IsRequired` methods.
+- `Create` with `CreationOptions` that allow a default identifier now inserts a `Guid.Empty` key as it is. It used to be replaced with a new `Guid`. A `null` key is still given one.
+- `ToDynamicParameters` no longer binds a criterion whose value is `null`, because the generators write `null` into the SQL. ODP.NET used to fail with `ORA-01036` for the unused parameter. A custom `ISqlGenerator` must not reference its parameter name.
+- `Contains` formats values that are not strings in the invariant culture instead of the current one, so `1.5` searches for `1.5` everywhere.
+- The handlers throw `ArgumentNullException` for a `null` `sqlGenerator`.
 
 Upgrading to 10.5.0:
 

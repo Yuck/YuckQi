@@ -17,6 +17,7 @@ public class LogicalDeletionHandler<TDomainEntity, TIdentifier, TScope> : ILogic
 
     public TDomainEntity Delete(TDomainEntity entity, TScope? scope)
     {
+        ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(scope);
 
         if (entity.DeletionMoment is not null)
@@ -27,6 +28,7 @@ public class LogicalDeletionHandler<TDomainEntity, TIdentifier, TScope> : ILogic
 
     public Task<TDomainEntity> Delete(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(scope);
 
         if (entity.DeletionMoment is not null)
@@ -37,6 +39,7 @@ public class LogicalDeletionHandler<TDomainEntity, TIdentifier, TScope> : ILogic
 
     public TDomainEntity Restore(TDomainEntity entity, TScope? scope)
     {
+        ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(scope);
 
         if (entity.DeletionMoment is null)
@@ -47,6 +50,7 @@ public class LogicalDeletionHandler<TDomainEntity, TIdentifier, TScope> : ILogic
 
     public Task<TDomainEntity> Restore(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(scope);
 
         if (entity.DeletionMoment is null)

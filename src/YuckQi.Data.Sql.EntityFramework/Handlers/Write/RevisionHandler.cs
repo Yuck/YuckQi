@@ -1,8 +1,10 @@
 using System.Collections;
 using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
+using YuckQi.Data.Exceptions;
 using YuckQi.Data.Handlers.Write.Abstract;
 using YuckQi.Data.Handlers.Write.Options;
 using YuckQi.Domain.Aspects.Abstract.Interfaces;
@@ -15,8 +17,12 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope>(RevisionOptions
 
 public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TRecord>(RevisionOptions? options = null, IMapper? mapper = null) : RevisionHandlerBase<TDomainEntity, TIdentifier, TScope?, TRecord>(options, mapper) where TDomainEntity : IDomainEntity<TIdentifier>, IRevisionMoment where TIdentifier : IEquatable<TIdentifier> where TScope : DbContext? where TRecord : class
 {
+    private const Int32 KeyBatchSize = 1000;
+    private const String Operation = "revise";
+
     public override IEnumerable<TDomainEntity> Revise(IEnumerable<TDomainEntity> entities, TScope? scope)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         var list = entities.ToList();
@@ -28,6 +34,7 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TRecord>(Revisi
 
     public override async Task<IEnumerable<TDomainEntity>> Revise(IEnumerable<TDomainEntity> entities, TScope? scope, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         var list = entities.ToList();
@@ -41,10 +48,7 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TRecord>(Revisi
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var record = MapToData(entity);
-        if (record is null)
-            return false;
-
+        var record = MapToData(entity) ?? throw new RecordMappingException<TDomainEntity, TRecord>(Operation);
         var entry = FindEntry(scope, record);
         if (entry is null)
             return false;
@@ -58,10 +62,7 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TRecord>(Revisi
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var record = MapToData(entity);
-        if (record is null)
-            return false;
-
+        var record = MapToData(entity) ?? throw new RecordMappingException<TDomainEntity, TRecord>(Operation);
         var entry = await FindEntry(scope, record, cancellationToken);
         if (entry is null)
             return false;
@@ -113,25 +114,31 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TRecord>(Revisi
         return entry;
     }
 
-    private static IQueryable<TRecord>? GetStoredRecordsQuery(DbContext context, IEnumerable<TRecord> records)
+    private static IEnumerable<IQueryable<TRecord>> GetStoredRecordsQueries(DbContext context, IEnumerable<TRecord> records)
     {
         var key = context.Model.FindEntityType(typeof(TRecord))?.FindPrimaryKey();
         if (key is not { Properties.Count: 1 })
-            return null;
+            return [];
 
         var property = key.Properties[0];
-        var values = (IList) (Activator.CreateInstance(typeof(List<>).MakeGenericType(property.ClrType)) ?? throw new InvalidOperationException());
+        var values = records.Select(t => context.Entry(t).Property(property).CurrentValue).OfType<Object>().ToList();
 
-        foreach (var record in records)
-            if (context.Entry(record).Property(property).CurrentValue is { } value)
-                values.Add(value);
+        return values.Chunk(KeyBatchSize).Select(t => GetStoredRecordsQuery(context, property, t));
+    }
 
-        if (values.Count == 0)
-            return null;
+    private static IQueryable<TRecord> GetStoredRecordsQuery(DbContext context, IProperty property, IEnumerable<Object> keys)
+    {
+        var listType = typeof(List<>).MakeGenericType(property.ClrType);
+        var values = (IList) (Activator.CreateInstance(listType) ?? throw new InvalidOperationException());
 
+        foreach (var key in keys)
+            values.Add(key);
+
+        var box = Activator.CreateInstance(typeof(StrongBox<>).MakeGenericType(listType), values) ?? throw new InvalidOperationException();
+        var captured = Expression.Field(Expression.Constant(box), nameof(StrongBox<Object>.Value));
         var parameter = Expression.Parameter(typeof(TRecord));
         var column = Expression.Call(typeof(EF), nameof(EF.Property), [property.ClrType], parameter, Expression.Constant(property.Name));
-        var contains = Expression.Call(typeof(Enumerable), nameof(Enumerable.Contains), [property.ClrType], Expression.Constant(values), column);
+        var contains = Expression.Call(typeof(Enumerable), nameof(Enumerable.Contains), [property.ClrType], captured, column);
         var predicate = Expression.Lambda<Func<TRecord, Boolean>>(contains, parameter);
 
         return context.Set<TRecord>().AsTracking().Where(predicate);
@@ -144,14 +151,14 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TRecord>(Revisi
 
     private static void LoadRecords(DbContext context, IEnumerable<TRecord> records)
     {
-        GetStoredRecordsQuery(context, records)?.Load();
+        foreach (var query in GetStoredRecordsQueries(context, records))
+            query.Load();
     }
 
-    private static Task LoadRecords(DbContext context, IEnumerable<TRecord> records, CancellationToken cancellationToken)
+    private static async Task LoadRecords(DbContext context, IEnumerable<TRecord> records, CancellationToken cancellationToken)
     {
-        var query = GetStoredRecordsQuery(context, records);
-
-        return query is not null ? query.LoadAsync(cancellationToken) : Task.CompletedTask;
+        foreach (var query in GetStoredRecordsQueries(context, records))
+            await query.LoadAsync(cancellationToken);
     }
 
     private IEnumerable<TRecord> MapToRecords(IEnumerable<TDomainEntity> entities)

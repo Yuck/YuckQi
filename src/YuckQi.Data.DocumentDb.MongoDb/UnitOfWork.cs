@@ -19,8 +19,7 @@ public class UnitOfWork : IUnitOfWork<IClientSessionHandle>
         {
             lock (_lock)
             {
-                if (_disposed)
-                    throw new InvalidOperationException();
+                ObjectDisposedException.ThrowIf(_disposed, this);
 
                 if (_session is not null)
                     return _session;
@@ -107,8 +106,10 @@ public class UnitOfWork : IUnitOfWork<IClientSessionHandle>
     {
         lock (_lock)
         {
-            if (_disposed || _committing is not null)
-                throw new InvalidOperationException();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            if (_committing is not null)
+                throw new InvalidOperationException("An earlier SaveChanges is still committing. Wait for it to finish before saving again.");
 
             _committing = _session;
 

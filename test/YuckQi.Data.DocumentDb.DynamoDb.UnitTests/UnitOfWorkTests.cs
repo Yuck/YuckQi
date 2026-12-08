@@ -68,14 +68,16 @@ public class UnitOfWorkTests
     }
 
     [Test]
-    public void Dispose_SetsScope_ToNull()
+    public async Task ScopeAndSaveChanges_AfterDispose_ThrowObjectDisposedException()
     {
         var context = new Mock<IDynamoDBContext>();
         var uow = new UnitOfWork(context.Object);
 
         uow.Dispose();
 
-        Assert.That(uow.Scope, Is.Null);
+        Assert.Throws<ObjectDisposedException>(() => _ = uow.Scope);
+        Assert.Throws<ObjectDisposedException>(uow.SaveChanges);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => uow.SaveChanges(CancellationToken.None));
     }
 
     [Test]
@@ -91,7 +93,7 @@ public class UnitOfWorkTests
     }
 
     [Test]
-    public void Dispose_WhenScopeIsNull_DoesNotThrow()
+    public void Dispose_AfterDispose_DoesNotThrow()
     {
         var context = new Mock<IDynamoDBContext>();
         var uow = new UnitOfWork(context.Object);
@@ -102,7 +104,7 @@ public class UnitOfWorkTests
     }
 
     [Test]
-    public void SaveChanges_ThrowsNotImplementedException()
+    public void SaveChanges_DoesNotThrow()
     {
         var context = new Mock<IDynamoDBContext>();
         var uow = new UnitOfWork(context.Object);

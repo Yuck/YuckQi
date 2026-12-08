@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using YuckQi.Data.Exceptions;
 using YuckQi.Data.Handlers.Write.Abstract;
 using YuckQi.Domain.Entities.Abstract.Interfaces;
 using YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces;
@@ -10,14 +11,13 @@ public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope> : Physi
 
 public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapper? mapper = null) : PhysicalDeletionHandlerBase<TDomainEntity, TIdentifier, TScope?, TRecord>(mapper) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : DbContext? where TRecord : class
 {
+    private const String Operation = "delete";
+
     protected override Boolean DoDelete(TDomainEntity entity, TScope? scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var record = MapToData(entity);
-        if (record is null)
-            return false;
-
+        var record = MapToData(entity) ?? throw new RecordMappingException<TDomainEntity, TRecord>(Operation);
         var entry = FindEntry(scope, record);
         if (entry is null)
             return false;
@@ -31,10 +31,7 @@ public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TRecord
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var record = MapToData(entity);
-        if (record is null)
-            return false;
-
+        var record = MapToData(entity) ?? throw new RecordMappingException<TDomainEntity, TRecord>(Operation);
         var entry = await FindEntry(scope, record, cancellationToken);
         if (entry is null)
             return false;

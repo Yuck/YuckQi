@@ -12,19 +12,23 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDicti
 {
     private readonly ObjectCopier _copier = new();
 
+    private readonly ConcurrentDictionary<TIdentifier, TDomainEntity> _entities = entities ?? throw new ArgumentNullException(nameof(entities));
+
     protected override Boolean DoRevise(TDomainEntity entity, TScope? scope)
     {
         if (entity.Identifier is null)
             throw new InvalidOperationException("Entity identifier must not be null.");
 
-        if (! entities.TryGetValue(entity.Identifier, out var current))
+        if (! _entities.TryGetValue(entity.Identifier, out var current))
             throw new RevisionException<TDomainEntity, TIdentifier>(entity.Identifier);
 
-        return entities.TryUpdate(entity.Identifier, _copier.Copy(entity), current);
+        return _entities.TryUpdate(entity.Identifier, _copier.Copy(entity), current);
     }
 
     protected override Task<Boolean> DoRevise(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         return Task.FromResult(DoRevise(entity, scope));
     }
 }

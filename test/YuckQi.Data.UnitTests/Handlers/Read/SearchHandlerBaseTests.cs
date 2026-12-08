@@ -82,6 +82,32 @@ public class SearchHandlerBaseTests
         }
     }
 
+    [TestCase(null, SortOrder.Ascending)]
+    [TestCase(" ", SortOrder.Ascending)]
+    [TestCase("Name", (SortOrder) 99)]
+    public void Search_WithMalformedSort_ThrowsBeforeSearching(String? expression, SortOrder order)
+    {
+        var handler = new StubSearchHandler();
+        var sort = new[] { new SortCriteria(expression!, order) };
+
+        Assert.Throws<ArgumentException>(() => handler.Search(new[] { new FilterCriteria("Name", "ABC") }, new Page(1, 10), sort, new Object()));
+        Assert.That(handler.Searched, Is.False);
+    }
+
+    [Test]
+    public void Search_WithNullSort_ThrowsBeforeSearching()
+    {
+        var handler = new StubSearchHandler();
+        var filters = new[] { new FilterCriteria("Name", "ABC") };
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<ArgumentNullException>(() => handler.Search(filters, new Page(1, 10), null!, new Object()));
+            Assert.Throws<ArgumentException>(() => handler.Search(filters, new Page(1, 10), [null!], new Object()));
+            Assert.That(handler.Searched, Is.False);
+        }
+    }
+
     private static IReadOnlyList<SortCriteria> CreateSort()
     {
         return new[] { new SortCriteria("Name", SortOrder.Ascending) };

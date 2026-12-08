@@ -10,7 +10,7 @@ An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) f
 - **`PhysicalDeletionHandler`** &ndash; finds the stored record by the mapped record's primary key and removes it via `DbSet.Remove`
 - **`RetrievalHandler`** &ndash; retrieval by identifier or filter criteria using `DbSet.Find` and LINQ. `Get` with filter criteria uses `SingleOrDefault` and throws `InvalidOperationException` when more than one record matches
 - **`SearchHandler`** &ndash; paginated search with filtering and sorting via LINQ. A search with no sort criteria orders by the entity's primary key so pages don't repeat or skip rows; keyless entity types page in an undefined order
-- **Filtering** &ndash; the handlers build `Expression<Func<T, Boolean>>` predicates from `FilterCriteria` for their `IQueryable` queries; `FilterOperation.Contains` maps to `String.Contains` (case sensitivity follows the EF provider/collation). See [Filtering](#filtering).
+- **Filtering** &ndash; the handlers build `Expression<Func<T, Boolean>>` predicates from `FilterCriteria` for their `IQueryable` queries; `FilterOperation.Contains` maps to `String.Contains` (case sensitivity follows the EF provider/collation); a value that is not a `String` is formatted in the invariant culture. See [Filtering](#filtering).
 
 ## Filtering
 
@@ -38,7 +38,13 @@ When the key read back after `Add` is unset (`null`, or `0` / `Guid.Empty` for v
 
 Concurrency tokens are honoured. The token value on the revised or deleted entity is taken as the value the caller read: it becomes the original value in the `WHERE` clause, whether or not the record was read in the same context, so a store-generated token such as `rowversion` detects changes made since the caller's read. Conflicts surface as `DbUpdateConcurrencyException` from `SaveChanges`. Because the entity's token is the expected value, an application-managed token must not be changed on the entity before `Revise`; set its new value in the database or in a `SavingChanges` handler instead. Shadow-property tokens cannot be read from the entity: they are checked against the value read in the same context, and not checked at all when `Find` loads the record.
 
-Revising a batch with `Revise(IEnumerable<TDomainEntity>, ...)` loads every untracked record in one query when the record has a single-column key, instead of one `Find` per entity.
+Revising a batch with `Revise(IEnumerable<TDomainEntity>, ...)` loads the untracked records with one query per 1,000 entities when the record has a single-column key, instead of one `Find` per entity.
+
+Upgrading to 10.6.0:
+
+- `Create`, `Revise` and `Delete` throw `RecordMappingException<TDomainEntity, TRecord>` (an `InvalidOperationException`) naming both types when the mapper returns `null`. `Create` used to throw an `InvalidOperationException` without a message, and `Revise` and `Delete` reported that the record does not exist.
+- `Contains` formats values that are not strings in the invariant culture instead of the current one.
+- A batch `Revise` sends the keys it loads as parameters, in queries of up to 1,000 keys to stay under database limits. They used to be inlined as literals, so every distinct set of keys compiled a new query and added a database plan.
 
 Upgrading to 10.5.0:
 

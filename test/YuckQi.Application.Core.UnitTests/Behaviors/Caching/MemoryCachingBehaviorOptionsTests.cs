@@ -60,4 +60,27 @@ public class MemoryCachingBehaviorOptionsTests
 
         Assert.Throws<ArgumentOutOfRangeException>(() => options.Size = -1);
     }
+
+    [TestCase(0)]
+    [TestCase(-1)]
+    public void CacheDuration_WhenNotPositive_Throws(Int32 seconds)
+    {
+        var duration = TimeSpan.FromSeconds(seconds);
+        var options = new MemoryCachingBehaviorOptions();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => options.CacheDuration = duration);
+            Assert.Throws<ArgumentOutOfRangeException>(() => _ = new MemoryCachingBehaviorOptions(duration));
+            Assert.That(options.CacheDuration, Is.Null);
+        }
+    }
+
+    [Test]
+    public void CacheDuration_WhenSetToNull_IsNull()
+    {
+        var options = new MemoryCachingBehaviorOptions(TimeSpan.FromMinutes(1)) { CacheDuration = null };
+
+        Assert.That(options.CacheDuration, Is.Null);
+    }
 }

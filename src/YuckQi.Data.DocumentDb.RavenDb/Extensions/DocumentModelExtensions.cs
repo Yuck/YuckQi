@@ -9,11 +9,9 @@ namespace YuckQi.Data.DocumentDb.RavenDb.Extensions;
 
 public static class DocumentModelExtensions
 {
-    private const String DefaultIdPropertyName = "Id";
-
     private static readonly ConcurrentDictionary<Type, CollectionAttribute?> CollectionAttributeByType = new ();
     private static readonly ConcurrentDictionary<Type, DatabaseAttribute?> DatabaseAttributeByType = new ();
-    private static readonly ConcurrentDictionary<Type, PropertyInfo> IdentifierByType = new ();
+    private static readonly DocumentConventions DefaultConventions = new ();
 
     public static String? GetCollectionName(this Type? type)
     {
@@ -34,10 +32,17 @@ public static class DocumentModelExtensions
 
     public static TIdentifier? GetIdentifier<TDocument, TIdentifier>(this TDocument document)
     {
+        return GetIdentifier<TDocument, TIdentifier>(document, DefaultConventions);
+    }
+
+    public static TIdentifier? GetIdentifier<TDocument, TIdentifier>(this TDocument document, DocumentConventions conventions)
+    {
+        ArgumentNullException.ThrowIfNull(conventions);
+
         if (document is null)
             return default;
 
-        var property = GetIdentifierPropertyInfo(typeof(TDocument)) ?? throw new InvalidOperationException($"{typeof(TDocument).Name} identifier property could not be determined.");
+        var property = GetIdentifierProperty(typeof(TDocument), conventions);
         if (property.GetValue(document) is not String id)
             return default;
         if (id is TIdentifier identifier)
@@ -48,12 +53,19 @@ public static class DocumentModelExtensions
 
     public static void SetDocumentId<TDocument, TIdentifier>(this TDocument document, TIdentifier? identifier) where TIdentifier : IEquatable<TIdentifier>
     {
+        SetDocumentId(document, identifier, DefaultConventions);
+    }
+
+    public static void SetDocumentId<TDocument, TIdentifier>(this TDocument document, TIdentifier? identifier, DocumentConventions conventions) where TIdentifier : IEquatable<TIdentifier>
+    {
+        ArgumentNullException.ThrowIfNull(conventions);
+
         if (document is null)
             throw new ArgumentNullException(nameof(document));
         if (identifier is null)
             throw new ArgumentNullException(nameof(identifier));
 
-        var property = GetIdentifierPropertyInfo(typeof(TDocument)) ?? throw new InvalidOperationException($"{typeof(TDocument).Name} identifier property could not be determined.");
+        var property = GetIdentifierProperty(typeof(TDocument), conventions);
 
         property.SetValue(document, identifier.ToDocumentId());
     }
@@ -112,25 +124,19 @@ public static class DocumentModelExtensions
         return DatabaseAttributeByType.GetOrAdd(type, t => t.GetCustomAttribute<DatabaseAttribute>());
     }
 
-    private static PropertyInfo? GetIdentifierPropertyInfo(Type? type)
+    private static PropertyInfo GetIdentifierProperty(Type type, DocumentConventions conventions)
     {
-        return type is not null ? IdentifierByType.GetOrAdd(type, IdentifierPropertyInfoValueFactory) : null;
+        if (conventions.GetIdentityProperty(type) is not PropertyInfo property)
+            throw new InvalidOperationException($"Type '{type.Name}' does not have an identifier property. Define a property named 'Id', or the property the document store's {nameof(DocumentConventions.FindIdentityProperty)} convention finds.");
+        if (property.PropertyType != typeof(String))
+            throw new InvalidOperationException($"Type '{type.Name}' identifier property '{property.Name}' is {property.PropertyType.Name}. RavenDB document ids are strings, so it must be String.");
+
+        return property;
     }
 
     private static String? GetSessionDatabaseName(IAsyncDocumentSession session)
     {
         return session.Advanced.SessionInfo?.DatabaseName;
-    }
-
-    private static PropertyInfo IdentifierPropertyInfoValueFactory(Type type)
-    {
-        var property = type.GetProperty(DefaultIdPropertyName, BindingFlags.Public | BindingFlags.Instance);
-        if (property is null)
-            throw new InvalidOperationException($"Type '{type.Name}' does not have an identifier property. Define a property named '{DefaultIdPropertyName}'.");
-        if (property.PropertyType != typeof(String))
-            throw new InvalidOperationException($"Type '{type.Name}' identifier property '{DefaultIdPropertyName}' is {property.PropertyType.Name}. RavenDB document ids are strings, so it must be String.");
-
-        return property;
     }
 
     private static void ThrowIfCollectionMismatch(Type type, CollectionAttribute attribute, IAsyncDocumentSession session)

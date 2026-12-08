@@ -17,7 +17,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope>(ISqlGenerator sql
 
 public class SearchHandler<TDomainEntity, TIdentifier, TScope, TRecord>(ISqlGenerator sqlGenerator, IReadOnlyDictionary<Type, DbType>? dbTypeMap = null, IMapper? mapper = null) : SearchHandlerBase<TDomainEntity, TIdentifier, TScope?, TRecord>(mapper) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IDbTransaction?
 {
-    private readonly DbTypeMap _dbTypeMap = new(dbTypeMap ?? sqlGenerator.DbTypeMap);
+    private readonly DbTypeMap _dbTypeMap = sqlGenerator is not null ? new(dbTypeMap ?? sqlGenerator.DbTypeMap) : throw new ArgumentNullException(nameof(sqlGenerator));
 
     public SearchHandler(ISqlGenerator sqlGenerator, IMapper mapper) : this(sqlGenerator, null, mapper) { }
 

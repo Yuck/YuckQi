@@ -259,7 +259,7 @@ internal sealed class TableSearch
 
     private static FilterCriteria ToMaterialized(FilterCriteria criterion)
     {
-        if (criterion.Operation != FilterOperation.In || criterion.Value is not IEnumerable values || criterion.Value is String)
+        if (criterion.Operation != FilterOperation.In || criterion.Value is not IEnumerable values || criterion.Value is String or Byte[])
             return criterion;
 
         return criterion with { Value = values.Cast<Object?>().ToList() };

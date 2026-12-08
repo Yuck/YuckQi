@@ -28,6 +28,8 @@ public record Result : IResult
         return HashCode.Combine(EqualityContract, Detail.Count);
     }
 
+    public Boolean HasResultCode(ResultCode resultCode) => Detail.Any(t => t.Code?.Equals(resultCode) ?? false);
+
     private static IReadOnlyCollection<ResultDetail> CopyDetail(IReadOnlyCollection<ResultDetail>? detail)
     {
         if (detail is null)
@@ -65,8 +67,6 @@ public record Result<T> : Result, IResult<T>
 
         return result;
     }
-
-    public Boolean HasResultCode(ResultCode resultCode) => Detail.Any(t => t.Code?.Equals(resultCode) ?? false);
 
     public static Result<T> NotFound<TIdentifier>(TIdentifier identifier, String? message = null) where TIdentifier : IEquatable<TIdentifier> => Failure(ResultDetail.NotFound<T, TIdentifier>(identifier, message));
 }

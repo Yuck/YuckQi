@@ -7,9 +7,9 @@ using YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces;
 
 namespace YuckQi.Data.DocumentDb.MongoDb.Handlers.Write;
 
-public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope> : PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope?, TDomainEntity> where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?;
+public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope>(String? databaseName = null) : PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope?, TDomainEntity>(null, databaseName) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?;
 
-public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMapper? mapper = null) : PhysicalDeletionHandlerBase<TDomainEntity, TIdentifier, TScope?, TDocument>(mapper) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?
+public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMapper? mapper = null, String? databaseName = null) : PhysicalDeletionHandlerBase<TDomainEntity, TIdentifier, TScope?, TDocument>(mapper) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?
 {
     private const String Operation = "delete";
 
@@ -19,24 +19,24 @@ public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TDocume
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
+        var database = scope.Client.GetDatabase(databaseName ?? DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = GetIdentifierFilter(entity);
         var result = collection.DeleteOne(scope, filter);
 
-        return result.DeletedCount > 0;
+        return ! result.IsAcknowledged || result.DeletedCount > 0;
     }
 
     protected override async Task<Boolean> DoDelete(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
+        var database = scope.Client.GetDatabase(databaseName ?? DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = GetIdentifierFilter(entity);
         var result = await collection.DeleteOneAsync(scope, filter, cancellationToken: cancellationToken);
 
-        return result.DeletedCount > 0;
+        return ! result.IsAcknowledged || result.DeletedCount > 0;
     }
 
     private FilterDefinition<TDocument> GetIdentifierFilter(TDomainEntity entity)

@@ -35,9 +35,16 @@ ODP.NET doesn't bind every `DbType` the other providers use, and Oracle before 2
 - **`TimeOnly`** &ndash; not mapped, because Oracle has no time-of-day type and ODP.NET binds `DbType.Time` as a `TIMESTAMP`. Dapper passes `TimeOnly` parameters to ODP.NET as they are and doesn't call a `SqlMapper.TypeHandler<TimeOnly>` for them, so give the record a `TimeSpan` property for an `INTERVAL DAY TO SECOND` column, or add an entry with `With`.
 - **`String`** &ndash; bound as `DbType.AnsiString` (`VARCHAR2`). With an `AL32UTF8` database character set, the default since Oracle 12.2, that holds any character. On another character set, pass `new SqlGenerator<Customer>().DbTypeMap.With(typeof(String), DbType.String)` to bind `NVARCHAR2`.
 
+## Empty Strings
+
+Oracle stores `''` as `NULL`, so a property saved as `""` is read back as `null`. Filters follow suit: `Equal` with `""` matches `NULL`, `NotEqual` with `""` matches everything else, and an empty string in an `In` collection matches `NULL`.
+
 Upgrading to 10.6.0:
 
 - `DbTypes` is removed. Use the generator's `DbTypeMap` (`new SqlGenerator<Customer>().DbTypeMap`) instead of `DbTypes.Default`; it holds the same entries, and every generator returns the same map.
+- `SByte`, `UInt16`, `UInt32` and `UInt64` values are bound as `DbType.Int16`, `Int32`, `Int64` and `Decimal`. ODP.NET doesn't accept the originals.
+- Ascending sorts now put `NULL` values first and descending sorts put them last, as the other providers do, with `nulls first` / `nulls last` on properties that can be `null`, which includes every `String` that isn't a key or `[Required]`, because Oracle stores an empty string as `NULL`. Oracle's default is the opposite.
+- `Equal`, `NotEqual` and `In` with an empty string now compare with `NULL`, which is how Oracle stores it. They used to match nothing.
 
 Upgrading to 10.5.0:
 

@@ -1,13 +1,27 @@
 using Mapster;
 using MapsterMapper;
-using IMapper = YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces.IMapper;
 using MapsterIMapper = MapsterMapper.IMapper;
+using YuckQiIMapper = YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces.IMapper;
 
 namespace YuckQi.Extensions.Mapping.Mapster;
 
-public class DefaultMapper(TypeAdapterConfig? configuration = null) : IMapper
+public class DefaultMapper : YuckQiIMapper
 {
-    private readonly MapsterIMapper _mapper = configuration is not null ? new Mapper(configuration) : new Mapper();
+    private readonly MapsterIMapper _mapper;
+
+    public DefaultMapper(TypeAdapterConfig? configuration = null) : this(configuration is not null ? new Mapper(configuration) : new Mapper()) { }
+
+    private DefaultMapper(MapsterIMapper mapper)
+    {
+        _mapper = mapper;
+    }
+
+    public static DefaultMapper FromMapper(MapsterIMapper mapper)
+    {
+        ArgumentNullException.ThrowIfNull(mapper);
+
+        return new DefaultMapper(mapper);
+    }
 
     public Object Map(Object source, Object destination, Type sourceType, Type destinationType)
     {

@@ -9,11 +9,12 @@ public class ResultJsonConverter : ResultJsonConverterBase<Result>
     {
         EnsureTokenType(ref reader, JsonTokenType.StartObject, typeToConvert);
 
+        var names = CreatePropertyNames(options);
         var detail = default(IReadOnlyCollection<ResultDetail>);
 
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
-            var name = reader.GetString();
+            var name = ReadName(ref reader, names, typeToConvert);
 
             reader.Read();
 
@@ -44,12 +45,13 @@ public class ResultJsonConverter<T> : ResultJsonConverterBase<Result<T>>
     {
         EnsureTokenType(ref reader, JsonTokenType.StartObject, typeToConvert);
 
+        var names = CreatePropertyNames(options);
         var content = default(T);
         var detail = default(IReadOnlyCollection<ResultDetail>);
 
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
-            var name = reader.GetString();
+            var name = ReadName(ref reader, names, typeToConvert);
 
             reader.Read();
 

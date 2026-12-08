@@ -123,6 +123,18 @@ public class ActivationHandlerTests
         Assert.That(reviser.Calls, Is.EqualTo(2));
     }
 
+    [Test]
+    public void Activate_WithNullEntity_ThrowsArgumentNullException()
+    {
+        var handler = new ActivationHandler<SurLaTable, Int32, Object>(new StubRevisionHandler());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<ArgumentNullException>(() => handler.Activate(null!, new Object()));
+            Assert.Throws<ArgumentNullException>(() => handler.Deactivate(null!, new Object()));
+        }
+    }
+
     private class FailingOnceRevisionHandler : IRevisionHandler<SurLaTable, Int32, Object?>
     {
         public Int32 Calls { get; private set; }

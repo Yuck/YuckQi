@@ -60,12 +60,12 @@ Each query then calls `WaitForNonStaleResults`, and throws `TimeoutException` wh
 
 ## Filtering
 
-- `Contains` is a case-insensitive substring match, the same as MemDb, MongoDB and the Dapper providers. It becomes `regex(field, '(?i)...')` with the value lower-cased with the invariant culture, as RavenDB stores the index terms it matches, and escaped by `Regex.Escape`, so regex metacharacters match literally. A value that is not a `String` is converted with `Convert.ToString` in the invariant culture, as RavenDB indexes it, so `1.5` stays `1.5` in every culture (MemDb and the Dapper providers use the current culture). A `null` field never matches, and an empty field only matches an empty value; a `null` value throws `ArgumentException`. It is meant for string fields. Like any RavenDB regex query it checks every indexed term of the field, so it is slower than `Equal` on large collections.
+- `Contains` is a case-insensitive substring match, the same as MemDb, MongoDB and the Dapper providers. It becomes `regex(field, '(?i)...')` with the value lower-cased with the invariant culture, as RavenDB stores the index terms it matches, and escaped by `Regex.Escape`, so regex metacharacters match literally. A value that is not a `String` is converted with `Convert.ToString` in the invariant culture, as RavenDB indexes it, so `1.5` stays `1.5` in every culture. A `null` field never matches, and an empty field only matches an empty value; a `null` value throws `ArgumentException`. It is meant for string fields. Like any RavenDB regex query it checks every indexed term of the field, so it is slower than `Equal` on large collections.
 - `In` takes a collection of values. A `String` or `Byte[]` value throws `ArgumentException` instead of being split into its characters or bytes, as in MongoDB; wrap a single value in an array.
 
 ## Identifiers
 
-RavenDB document ids are strings, so document types must expose a `public String? Id { get; set; }` property; any other `Id` type throws `InvalidOperationException`. The entity's `Identifier` can be any type with a `TypeConverter` that converts to and from strings, such as `String`, `Guid` or `Int32`. It is converted to the document id with the invariant culture (`Guid` as `00000000-0000-0000-0000-000000000000`, numbers without separators) and converted back the same way.
+RavenDB document ids are strings, so document types must expose a `public String? Id { get; set; }` property, or the property the document store's `FindIdentityProperty` convention finds; any other type throws `InvalidOperationException`. The entity's `Identifier` can be any type with a `TypeConverter` that converts to and from strings, such as `String`, `Guid` or `Int32`. It is converted to the document id with the invariant culture (`Guid` as `00000000-0000-0000-0000-000000000000`, numbers without separators) and converted back the same way.
 
 `Create` copies the entity's `Identifier` into the document `Id` only when the identifier is set; otherwise the session assigns the document id, such as `customers/1-A`, and converts it to the identifier type. An id that cannot be converted (a generated `customers/1-A` for an `Int32` or `Guid` identifier) throws `CreationException` with the conversion error as its inner exception, so set the identifier yourself or use `CreationOptions.IdentifierFactory` for those types. When the document is left without an identifier, or the id cannot be converted, it is evicted from the session before `CreationException` is thrown, so a later `SaveChanges` does not write it.
 
@@ -80,6 +80,11 @@ RavenDB document ids are strings, so document types must expose a `public String
 - A missing document raises `RevisionException`. A batch `Revise` loads every document in one request and throws `RevisionException` before changing anything when a document is missing, an id occurs twice in the batch, or a mapped document is already tracked by the session under another id.
 - `Delete` checks that the document exists and raises `PhysicalDeletionException` when it does not. A document already loaded in the session is deleted through its tracked instance, whatever type it was loaded as, so changes made to it do not make the delete throw.
 - The synchronous overloads, including `UnitOfWork.SaveChanges()`, run the asynchronous RavenDB calls on the thread pool and wait for them, so they do not deadlock under a `SynchronizationContext` (UI threads, legacy ASP.NET). They still block the calling thread; prefer the asynchronous overloads where you can.
+
+Upgrading to 10.6.0:
+
+- The identifier property is found with the document store's `FindIdentityProperty` convention instead of always being `Id`. `GetIdentifier` and `SetDocumentId` have overloads that take `DocumentConventions`.
+- `UnitOfWork.Scope` and `SaveChanges` throw `ObjectDisposedException` after `Dispose`. `Scope` used to be `null`, and `SaveChanges` threw an `InvalidOperationException` without a message.
 
 Upgrading to 10.5.1:
 

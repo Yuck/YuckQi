@@ -1,4 +1,4 @@
-namespace YuckQi.Data.Sql.Dapper.Exceptions;
+namespace YuckQi.Data.Exceptions;
 
 public sealed class RecordMappingException<TDomainEntity, TRecord> : InvalidOperationException
 {

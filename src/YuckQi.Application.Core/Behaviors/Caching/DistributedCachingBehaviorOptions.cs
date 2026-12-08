@@ -4,7 +4,20 @@ namespace YuckQi.Application.Core.Behaviors.Caching;
 
 public record DistributedCachingBehaviorOptions
 {
-    public TimeSpan? CacheDuration { get; set; }
+    private TimeSpan? _cacheDuration;
+
+    public TimeSpan? CacheDuration
+    {
+        get => _cacheDuration;
+        set
+        {
+            if (value.HasValue)
+                ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value.Value, TimeSpan.Zero, nameof(CacheDuration));
+
+            _cacheDuration = value;
+        }
+    }
+
     public JsonSerializerOptions? SerializerOptions { get; set; }
 
     public DistributedCachingBehaviorOptions() { }

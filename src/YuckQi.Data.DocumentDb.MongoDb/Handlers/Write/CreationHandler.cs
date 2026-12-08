@@ -10,9 +10,9 @@ using YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces;
 
 namespace YuckQi.Data.DocumentDb.MongoDb.Handlers.Write;
 
-public class CreationHandler<TDomainEntity, TIdentifier, TScope>(CreationOptions<TIdentifier>? options = null) : CreationHandler<TDomainEntity, TIdentifier, TScope?, TDomainEntity>(options) where TDomainEntity : IDomainEntity<TIdentifier>, ICreationMoment where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?;
+public class CreationHandler<TDomainEntity, TIdentifier, TScope>(CreationOptions<TIdentifier>? options = null, String? databaseName = null) : CreationHandler<TDomainEntity, TIdentifier, TScope?, TDomainEntity>(options, null, databaseName) where TDomainEntity : IDomainEntity<TIdentifier>, ICreationMoment where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?;
 
-public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(CreationOptions<TIdentifier>? options = null, IMapper? mapper = null) : CreationHandlerBase<TDomainEntity, TIdentifier, TScope?, TDocument>(options, mapper) where TDomainEntity : IDomainEntity<TIdentifier>, ICreationMoment where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?
+public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(CreationOptions<TIdentifier>? options = null, IMapper? mapper = null, String? databaseName = null) : CreationHandlerBase<TDomainEntity, TIdentifier, TScope?, TDocument>(options, mapper) where TDomainEntity : IDomainEntity<TIdentifier>, ICreationMoment where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?
 {
     private const String Operation = "create";
 
@@ -20,17 +20,27 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
 
     public override IEnumerable<TDomainEntity> Create(IEnumerable<TDomainEntity> entities, TScope? scope)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         var list = entities.Select(PreProcess).ToList();
         if (list.Count == 0)
             return list;
 
-        var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
+        var database = scope.Client.GetDatabase(databaseName ?? DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var documents = MapToDocuments(list);
 
-        collection.InsertMany(scope, documents);
+        try
+        {
+            collection.InsertMany(scope, documents);
+        }
+        catch (MongoBulkWriteException<TDocument> exception) when (! scope.IsInTransaction)
+        {
+            SetInsertedIdentifiers(list, documents, exception);
+
+            throw;
+        }
 
         var identifiers = GetCreatedIdentifiers(documents);
         if (identifiers is not null)
@@ -43,17 +53,27 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
 
     public override async Task<IEnumerable<TDomainEntity>> Create(IEnumerable<TDomainEntity> entities, TScope? scope, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         var list = entities.Select(PreProcess).ToList();
         if (list.Count == 0)
             return list;
 
-        var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
+        var database = scope.Client.GetDatabase(databaseName ?? DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var documents = MapToDocuments(list);
 
-        await collection.InsertManyAsync(scope, documents, cancellationToken: cancellationToken);
+        try
+        {
+            await collection.InsertManyAsync(scope, documents, cancellationToken: cancellationToken);
+        }
+        catch (MongoBulkWriteException<TDocument> exception) when (! scope.IsInTransaction)
+        {
+            SetInsertedIdentifiers(list, documents, exception);
+
+            throw;
+        }
 
         var identifiers = GetCreatedIdentifiers(documents);
         if (identifiers is not null)
@@ -68,7 +88,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
+        var database = scope.Client.GetDatabase(databaseName ?? DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var document = MapToData(entity) ?? throw new DocumentMappingException<TDomainEntity, TDocument>(Operation);
 
@@ -87,7 +107,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
+        var database = scope.Client.GetDatabase(databaseName ?? DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var document = MapToData(entity) ?? throw new DocumentMappingException<TDomainEntity, TDocument>(Operation);
 
@@ -147,5 +167,18 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
         entity.Identifier = identifier;
 
         return entity;
+    }
+
+    private void SetInsertedIdentifiers(IEnumerable<TDomainEntity> entities, IEnumerable<TDocument> documents, MongoBulkWriteException<TDocument> exception)
+    {
+        if (exception.Result is not { IsAcknowledged: true } result)
+            return;
+
+        foreach (var (entity, document) in entities.Zip(documents).Take((Int32) result.InsertedCount))
+        {
+            var identifier = document.GetIdentifier<TDocument, TIdentifier>();
+            if (IsIdentifierSet(identifier))
+                SetIdentifier(entity, identifier);
+        }
     }
 }

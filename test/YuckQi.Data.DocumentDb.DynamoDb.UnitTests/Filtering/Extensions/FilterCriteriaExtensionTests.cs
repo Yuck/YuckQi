@@ -149,6 +149,18 @@ public class FilterCriteriaExtensionTests
     }
 
     [Test]
+    public void ToQueryFilterAndToScanFilter_WithInBytes_ThrowArgumentException()
+    {
+        var parameters = new FilterCriteria[] { new("Hash", FilterOperation.In, new Byte[] { 1, 2 }) };
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<ArgumentException>(() => parameters.ToQueryFilter());
+            Assert.Throws<ArgumentException>(() => parameters.ToScanFilter());
+        }
+    }
+
+    [Test]
     public void ToQueryFilter_WithInScalarValue_ThrowsArgumentException()
     {
         var parameters = new FilterCriteria[] { new("Status", FilterOperation.In, "Active") };

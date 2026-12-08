@@ -581,6 +581,21 @@ public class RetrievalHandlerTests
     }
 
     [Test]
+    public void GetList_WithInFilterOnBytes_ThrowsArgumentException()
+    {
+        var table = new TableMock("Identifier", null);
+        var scope = table.CreateScope(ToSurLaTableDocument);
+        var handler = new RetrievalHandler<SurLaTableDocument, Int32, IDynamoDBContext>(HashKeyFactory);
+        var parameters = new[] { new FilterCriteria("Name", FilterOperation.In, new Byte[] { 1, 2 }) };
+
+        Assert.Throws<ArgumentException>(() => handler.GetList(parameters, scope.Object));
+
+        return;
+
+        Primitive HashKeyFactory(Int32 t) => t;
+    }
+
+    [Test]
     public void GetList_WithInFilterOnSingleValue_ThrowsArgumentException()
     {
         var table = new TableMock("Identifier", null);

@@ -6,9 +6,6 @@ on:
       - "v*"
   workflow_dispatch:
 
-env:
-  DOTNET_VERSION: "10.0.x"
-
 jobs:
   publish:
     name: Build, Pack, and Publish
@@ -21,7 +18,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
+          dotnet-version: "10.0.4xx"
 
       - name: Restore
         run: dotnet restore YuckQi.slnx

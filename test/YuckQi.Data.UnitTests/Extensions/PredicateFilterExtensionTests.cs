@@ -1,3 +1,6 @@
+using System.Collections;
+using System.Collections.Frozen;
+using System.Collections.Immutable;
 using System.Linq.Expressions;
 using NUnit.Framework;
 using YuckQi.Data.Extensions;
@@ -522,6 +525,164 @@ public class PredicateFilterExtensionTests
         Urgent = 2
     }
 
+    [Test]
+    public void Predicate_WithArrayContains_IsConvertedToInFilter()
+    {
+        var ids = new[] { 1, 2 };
+
+        AssertIn(t => ids.Contains(t.Identifier), "Identifier", 1, 2);
+    }
+
+    [Test]
+    public void Predicate_WithCharacterContains_HasStringValue()
+    {
+        Expression<Func<TestDomainEntity, Boolean>> predicate = t => t.Name.Contains('x');
+
+        var filter = predicate.ToFilterExpressions().Single();
+
+        Assert.That(filter.Operation, Is.EqualTo(FilterOperation.Contains));
+        Assert.That(filter.Value, Is.EqualTo("x"));
+    }
+
+    [Test]
+    public void Predicate_WithContainsOnMemberCollection_ThrowsNotSupportedException()
+    {
+        Expression<Func<TestDomainEntity, Boolean>> predicate = t => t.Tags.Contains("a");
+
+        Assert.That(() => predicate.ToFilterExpressions(), Throws.InstanceOf<NotSupportedException>());
+    }
+
+    [Test]
+    public void Predicate_WithContainsOnNullCollection_ThrowsArgumentException()
+    {
+        var ids = default(List<Int32>);
+        Expression<Func<TestDomainEntity, Boolean>> predicate = t => ids!.Contains(t.Identifier);
+
+        Assert.That(() => predicate.ToFilterExpressions(), Throws.InstanceOf<ArgumentException>());
+    }
+
+    [Test]
+    public void Predicate_WithDictionaryContains_ThrowsNotSupportedException()
+    {
+        IDictionary ids = new Dictionary<Int32, String>();
+        Expression<Func<TestDomainEntity, Boolean>> predicate = t => ids.Contains(t.Identifier);
+
+        Assert.That(() => predicate.ToFilterExpressions(), Throws.InstanceOf<NotSupportedException>());
+    }
+
+    [Test]
+    public void Predicate_WithEmptyCollectionContains_IsConvertedToInFilter()
+    {
+        var ids = new List<Int32>();
+
+        AssertIn(t => ids.Contains(t.Identifier), "Identifier");
+    }
+
+    [Test]
+    public void Predicate_WithEnumerableContains_IsConvertedToInFilter()
+    {
+        var ids = Enumerable.Range(1, 3).Where(t => t != 2);
+
+        AssertIn(t => ids.Contains(t.Identifier), "Identifier", 1, 3);
+    }
+
+    [Test]
+    public void Predicate_WithHashSetContains_IsConvertedToInFilter()
+    {
+        var names = new HashSet<String> { "a", "b" };
+
+        AssertIn(t => names.Contains(t.Address.City), "Address.City", "a", "b");
+    }
+
+    [Test]
+    public void Predicate_WithSetContainsAndCustomComparer_ThrowsNotSupportedException()
+    {
+        ICollection<String>[] sets =
+        [
+            new HashSet<String>(["a"], StringComparer.OrdinalIgnoreCase),
+            new SortedSet<String>(["a"], StringComparer.OrdinalIgnoreCase),
+            new[] { "a" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            ImmutableHashSet.Create(StringComparer.OrdinalIgnoreCase, "a")
+        ];
+
+        using (Assert.EnterMultipleScope())
+        {
+            foreach (var names in sets)
+            {
+                Expression<Func<TestDomainEntity, Boolean>> predicate = t => names.Contains(t.Name);
+
+                Assert.Throws<NotSupportedException>(() => predicate.ToFilterExpressions().ToList(), names.GetType().Name);
+            }
+        }
+    }
+
+    [Test]
+    public void Predicate_WithSetContainsAndOrdinalOrDefaultComparer_IsConvertedToInFilter()
+    {
+        ICollection<String>[] sets =
+        [
+            new HashSet<String>(["a"], StringComparer.Ordinal),
+            new HashSet<String>(["a"], EqualityComparer<String>.Default),
+            new SortedSet<String>(["a"]),
+            new[] { "a" }.ToFrozenSet(),
+            new[] { "a" }.ToFrozenSet(StringComparer.Ordinal),
+            ImmutableHashSet.Create("a")
+        ];
+
+        using (Assert.EnterMultipleScope())
+        {
+            foreach (var names in sets)
+                AssertIn(t => names.Contains(t.Name), "Name", "a");
+        }
+    }
+
+    [Test]
+    public void Predicate_WithIntegerContainsOnEnumMember_HasEnumValues()
+    {
+        var statuses = new List<Int32> { 0, 1 };
+
+        AssertIn(t => statuses.Contains((Int32) t.Status), "Status", TestStatus.Inactive, TestStatus.Active);
+    }
+
+    [Test]
+    public void Predicate_WithListContainsAndComparison_IsConvertedToBoth()
+    {
+        var ids = new List<Int32> { 1 };
+        Expression<Func<TestDomainEntity, Boolean>> predicate = t => ids.Contains(t.Identifier) && t.Name == "a";
+
+        var operations = predicate.ToFilterExpressions().Select(t => t.Operation);
+
+        Assert.That(operations, Is.EqualTo(new[] { FilterOperation.In, FilterOperation.Equal }));
+    }
+
+    [Test]
+    public void Predicate_WithNullableListContains_KeepsNull()
+    {
+        var ages = new List<Int32?> { 1, null };
+
+        AssertIn(t => ages.Contains(t.Age), "Age", 1, null);
+    }
+
+    [Test]
+    public void Predicate_WithStringArrayContains_IsConvertedToInFilter()
+    {
+        var names = new[] { "a", "b" };
+
+        AssertIn(t => names.Contains(t.Name), "Name", "a", "b");
+    }
+
+    private static void AssertIn(Expression<Func<TestDomainEntity, Boolean>> predicate, String fieldName, params Object?[] values)
+    {
+        var filter = predicate.ToFilterExpressions().ToFilterCriteria<TestDomainEntity, TestDomainEntity>().Single();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(filter.FieldName, Is.EqualTo(fieldName));
+            Assert.That(filter.Operation, Is.EqualTo(FilterOperation.In));
+            Assert.That(filter.Value, Is.EqualTo(values));
+        }
+    }
+
     private enum TestStatus
     {
         Inactive = 0,
@@ -554,6 +715,8 @@ public class PredicateFilterExtensionTests
         public TestPriority Priority { get; set; }
 
         public TestStatus Status { get; set; }
+
+        public List<String> Tags { get; set; } = [];
     }
 
     private sealed class TestRequest

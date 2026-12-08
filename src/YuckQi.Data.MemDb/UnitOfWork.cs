@@ -6,7 +6,7 @@ using YuckQi.Data.MemDb.Internal.Abstract.Interfaces;
 
 namespace YuckQi.Data.MemDb;
 
-public class UnitOfWork<TScope> : IUnitOfWork<TScope> where TScope : new()
+public class UnitOfWork<TScope> : IUnitOfWork<TScope>
 {
     private readonly IReadOnlyDictionary<Type, IDictionary> _entities;
     private readonly Lock _lock = new();
@@ -14,7 +14,7 @@ public class UnitOfWork<TScope> : IUnitOfWork<TScope> where TScope : new()
 
     public TScope Scope { get; }
 
-    public UnitOfWork(IReadOnlyDictionary<Type, IDictionary> entities) : this(entities, new TScope()) { }
+    public UnitOfWork(IReadOnlyDictionary<Type, IDictionary> entities) : this(entities, Activator.CreateInstance<TScope>()) { }
 
     public UnitOfWork(IReadOnlyDictionary<Type, IDictionary> entities, TScope scope)
     {

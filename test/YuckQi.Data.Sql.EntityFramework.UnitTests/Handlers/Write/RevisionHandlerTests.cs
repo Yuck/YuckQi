@@ -12,6 +12,20 @@ namespace YuckQi.Data.Sql.EntityFramework.UnitTests.Handlers.Write;
 public class RevisionHandlerTests
 {
     [Test]
+    public async Task Revise_WhenMappingReturnsNull_ThrowsRecordMappingException()
+    {
+        var options = new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var context = new TestDbContext(options);
+        var handler = new RevisionHandler<Customer, Int32, TestDbContext, CustomerRecord>(null, new Mock<IMapper>().Object);
+        var entity = new Customer { Identifier = 1, Name = "Ada" };
+
+        var exception = Assert.Throws<RecordMappingException<Customer, CustomerRecord>>(() => handler.Revise(entity, context));
+        await Assert.ThrowsAsync<RecordMappingException<Customer, CustomerRecord>>(() => handler.Revise(entity, context, CancellationToken.None));
+
+        Assert.That(exception?.Message, Does.Contain(nameof(Customer)).And.Contain(nameof(CustomerRecord)));
+    }
+
+    [Test]
     public void DefaultConstructor_CreatesInstance()
     {
         var handler = new RevisionHandler<SurLaTableRecord, Int32, TestDbContext>(null);
@@ -390,6 +404,75 @@ public class RevisionHandlerTests
         using var verification = new TestDbContext(options);
 
         Assert.That(verification.Customers.Select(t => t.Name).OrderBy(t => t), Is.EqualTo(entities.Select(t => t.Name)));
+    }
+
+    [Test]
+    public void Revise_BatchesOfDifferentKeys_CompilesQueryOnce()
+    {
+        var recorder = new QueryExpressionRecorder();
+        var options = new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).AddInterceptors(recorder).Options;
+        var handler = new RevisionHandler<Customer, Int32, TestDbContext, CustomerRecord>(null, new RecordMapper());
+        var entities = Enumerable.Range(1, 3).Select(t => new Customer { City = "Paris", Identifier = t, Name = $"Customer {t}", RevisionMoment = DateTimeOffset.UtcNow, Version = 1 }).ToList();
+
+        using var context = new TestDbContext(options);
+
+        context.Customers.AddRange(entities.Select(t => new CustomerRecord { Address = new CustomerAddress { City = "London" }, Id = t.Identifier, Name = "Old", Version = 1 }));
+        context.SaveChanges();
+        context.ChangeTracker.Clear();
+        recorder.Expressions.Clear();
+
+        handler.Revise(entities.Take(2), context);
+        handler.Revise(entities.Skip(2), context);
+
+        Assert.That(recorder.Expressions, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void Revise_BatchOfManyKeys_LoadsRecordsInChunks()
+    {
+        var options = CreateOptions();
+        var handler = new RevisionHandler<Customer, Int32, TestDbContext, CustomerRecord>(null, new RecordMapper());
+        var entities = Enumerable.Range(1, 1001).Select(t => new Customer { City = "Paris", Identifier = t, Name = $"Customer {t}", RevisionMoment = DateTimeOffset.UtcNow, Version = 1 }).ToList();
+
+        using (var seed = new TestDbContext(options))
+        {
+            seed.Customers.AddRange(entities.Select(t => new CustomerRecord { Address = new CustomerAddress { City = "London" }, Id = t.Identifier, Name = "Old", Version = 1 }));
+            seed.SaveChanges();
+        }
+
+        using var context = new SetCountingDbContext(options);
+
+        handler.Revise(entities, context);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(context.SetCount, Is.EqualTo(entities.Count + 2));
+            Assert.That(context.ChangeTracker.Entries<CustomerRecord>().Count(t => t.State == EntityState.Modified), Is.EqualTo(entities.Count));
+        }
+    }
+
+    [Test]
+    public async Task ReviseAsync_BatchOfManyKeys_LoadsRecordsInChunks()
+    {
+        var options = CreateOptions();
+        var handler = new RevisionHandler<Customer, Int32, TestDbContext, CustomerRecord>(null, new RecordMapper());
+        var entities = Enumerable.Range(1, 1001).Select(t => new Customer { City = "Paris", Identifier = t, Name = $"Customer {t}", RevisionMoment = DateTimeOffset.UtcNow, Version = 1 }).ToList();
+
+        using (var seed = new TestDbContext(options))
+        {
+            seed.Customers.AddRange(entities.Select(t => new CustomerRecord { Address = new CustomerAddress { City = "London" }, Id = t.Identifier, Name = "Old", Version = 1 }));
+            seed.SaveChanges();
+        }
+
+        using var context = new SetCountingDbContext(options);
+
+        await handler.Revise(entities, context, CancellationToken.None);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(context.SetCount, Is.EqualTo(entities.Count + 2));
+            Assert.That(context.ChangeTracker.Entries<CustomerRecord>().Count(t => t.State == EntityState.Modified), Is.EqualTo(entities.Count));
+        }
     }
 
     [Test]

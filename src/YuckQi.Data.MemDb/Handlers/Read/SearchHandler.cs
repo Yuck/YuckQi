@@ -16,6 +16,8 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDiction
 
     private readonly ObjectCopier _copier = new();
 
+    private readonly ConcurrentDictionary<TIdentifier, TDomainEntity> _entities = entities ?? throw new ArgumentNullException(nameof(entities));
+
     private CompiledFilter<TDomainEntity>? _pending;
 
     public SearchHandler(ConcurrentDictionary<TIdentifier, TDomainEntity> entities) : this(entities, StringComparison.OrdinalIgnoreCase) { }
@@ -23,20 +25,22 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDiction
     protected override Int32 DoCount(IReadOnlyCollection<FilterCriteria> parameters, TScope? scope)
     {
         var filter = TakePendingFilter(parameters);
-        var count = entities.Values.Count(filter.Predicate);
+        var count = _entities.Values.Count(filter.Predicate);
 
         return count;
     }
 
     protected override Task<Int32> DoCount(IReadOnlyCollection<FilterCriteria> parameters, TScope? scope, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         return Task.FromResult(DoCount(parameters, scope));
     }
 
     protected override IReadOnlyCollection<TDomainEntity> DoSearch(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope)
     {
         var filter = new CompiledFilter<TDomainEntity>(parameters, _containsComparison);
-        var filtered = entities.Values.Where(filter.Predicate);
+        var filtered = _entities.Values.Where(filter.Predicate);
         var sorted = filtered.AsQueryable().OrderBy(sort);
         var paged = sorted.Skip(page.GetOffset()).Take(page.PageSize);
 
@@ -47,6 +51,8 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDiction
 
     protected override Task<IReadOnlyCollection<TDomainEntity>> DoSearch(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         return Task.FromResult(DoSearch(parameters, page, sort, scope));
     }
 

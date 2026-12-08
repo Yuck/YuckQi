@@ -34,6 +34,7 @@ public abstract class SearchHandlerBase<TDomainEntity, TIdentifier, TScope, TDat
     {
         ArgumentNullException.ThrowIfNull(scope);
         ThrowIfInvalid(parameters);
+        ThrowIfInvalid(sort);
         page.ThrowIfInvalid();
 
         var entities = DoSearch(parameters, page, sort, scope);
@@ -46,6 +47,7 @@ public abstract class SearchHandlerBase<TDomainEntity, TIdentifier, TScope, TDat
     {
         ArgumentNullException.ThrowIfNull(scope);
         ThrowIfInvalid(parameters);
+        ThrowIfInvalid(sort);
         page.ThrowIfInvalid();
 
         var entities = await DoSearch(parameters, page, sort, scope, cancellationToken);

@@ -11,6 +11,10 @@ public class SqlGeneratorDbTypeMapTests
         new TestCaseData(typeof(DateOnly), DbType.Date),
         new TestCaseData(typeof(Int16), DbType.Int16),
         new TestCaseData(typeof(Byte[]), DbType.Binary),
+        new TestCaseData(typeof(SByte), DbType.Int16),
+        new TestCaseData(typeof(UInt16), DbType.Int32),
+        new TestCaseData(typeof(UInt32), DbType.Int64),
+        new TestCaseData(typeof(UInt64), DbType.Int64),
         new TestCaseData(typeof(TimeOnly), DbType.Time)
     ];
 

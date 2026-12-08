@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Moq;
 using NUnit.Framework;
+using Raven.Client.Documents.Conventions;
 using Raven.Client.Documents.Session;
 using Raven.Client.Json;
 using YuckQi.Data.DocumentDb.RavenDb.Attributes;
@@ -267,6 +268,7 @@ public class RevisionHandlerTests
         var session = new Mock<IAsyncDocumentSession>();
 
         advanced.Setup(t => t.GetMetadataFor(It.IsAny<It.IsAnyType>())).Returns(new InvocationFunc(invocation => invocation.Arguments[0] is { } instance ? metadata.GetValue(instance, _ => new MetadataAsDictionary()) : new MetadataAsDictionary()));
+        advanced.Setup(t => t.DocumentStore.Conventions).Returns(new DocumentConventions());
         session.Setup(t => t.Advanced).Returns(advanced.Object);
         session.Setup(t => t.StoreAsync(It.IsAny<Object>(), It.IsAny<String>(), It.IsAny<String>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
