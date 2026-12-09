@@ -149,7 +149,7 @@ public class RevisionHandlerTests
 
     private static RevisionHandler<Order, OrderKey, IDbTransaction, OrderRecord> CreateHandler(IMapper? mapper = null)
     {
-        var generator = new Mock<ISqlGenerator>();
+        var generator = new Mock<ISqlGenerator<OrderRecord>>();
 
         generator.Setup(t => t.GenerateUpdateCommand()).Returns(UpdateCommand);
         generator.Setup(t => t.ParameterNaming).Returns(ParameterNaming.PropertyName);

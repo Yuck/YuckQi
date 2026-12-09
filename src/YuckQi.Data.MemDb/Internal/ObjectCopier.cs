@@ -18,42 +18,17 @@ internal sealed class ObjectCopier
         if (value is null)
             return value;
 
-        return (T) Copy(value, new Dictionary<Object, Object>(ReferenceEqualityComparer.Instance));
+        var copies = new Dictionary<Object, Object>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<Object>();
+        var copy = CopyReference(value, copies, pending);
+
+        while (pending.TryPop(out var instance))
+            CopyMembers(instance, copies, pending);
+
+        return (T) copy;
     }
 
-    private static Object Copy(Object value, Dictionary<Object, Object> copies)
-    {
-        var type = value.GetType();
-        if (IsShareable(type))
-            return value;
-
-        if (copies.TryGetValue(value, out var existing))
-            return existing;
-
-        var copy = CloneMethod(value);
-
-        copies.Add(value, copy);
-
-        if (copy is Array array)
-        {
-            CopyElements(array, copies);
-
-            return copy;
-        }
-
-        foreach (var field in GetFields(type))
-        {
-            var current = field.GetValue(copy);
-            if (current is null)
-                continue;
-
-            field.SetValue(copy, Copy(current, copies));
-        }
-
-        return copy;
-    }
-
-    private static void CopyElements(Array array, Dictionary<Object, Object> copies)
+    private static void CopyElements(Array array, Dictionary<Object, Object> copies, Stack<Object> pending)
     {
         var elementType = array.GetType().GetElementType();
         if (elementType is null || IsShareable(elementType))
@@ -65,8 +40,53 @@ internal sealed class ObjectCopier
             if (item is null)
                 continue;
 
-            array.SetValue(Copy(item, copies), index);
+            array.SetValue(CopyValue(item, elementType, copies, pending), index);
         }
+    }
+
+    private static void CopyMembers(Object instance, Dictionary<Object, Object> copies, Stack<Object> pending)
+    {
+        if (instance is Array array)
+        {
+            CopyElements(array, copies, pending);
+
+            return;
+        }
+
+        foreach (var field in GetFields(instance.GetType()))
+        {
+            var current = field.GetValue(instance);
+            if (current is null)
+                continue;
+
+            field.SetValue(instance, CopyValue(current, field.FieldType, copies, pending));
+        }
+    }
+
+    private static Object CopyReference(Object value, Dictionary<Object, Object> copies, Stack<Object> pending)
+    {
+        if (IsShareable(value.GetType()))
+            return value;
+
+        if (copies.TryGetValue(value, out var existing))
+            return existing;
+
+        var copy = CloneMethod(value);
+
+        copies.Add(value, copy);
+        pending.Push(copy);
+
+        return copy;
+    }
+
+    private static Object CopyValue(Object value, Type declaredType, Dictionary<Object, Object> copies, Stack<Object> pending)
+    {
+        if (! declaredType.IsValueType)
+            return CopyReference(value, copies, pending);
+
+        CopyMembers(value, copies, pending);
+
+        return value;
     }
 
     private static FieldInfo[] GetFields(Type type)

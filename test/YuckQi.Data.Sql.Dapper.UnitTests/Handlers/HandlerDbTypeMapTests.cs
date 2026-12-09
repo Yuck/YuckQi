@@ -247,9 +247,9 @@ public class HandlerDbTypeMapTests
         return mapper.Object;
     }
 
-    private static ISqlGenerator CreateSqlGenerator()
+    private static ISqlGenerator<Gauge> CreateSqlGenerator()
     {
-        var generator = new Mock<ISqlGenerator>();
+        var generator = new Mock<ISqlGenerator<Gauge>>();
 
         generator.Setup(t => t.DbTypeMap).Returns(new DbTypeMap(GeneratorMap));
         generator.Setup(t => t.GenerateCountQuery(It.IsAny<IReadOnlyCollection<FilterCriteria>>())).Returns("count");

@@ -15,7 +15,7 @@ public static class DocumentModelExtensions
 
     public static String? GetCollectionName(this Type? type)
     {
-        return type is not null ? CollectionNameByType.GetOrAdd(type, t => GetCollectionAttribute(t)?.Name ?? t.Name) : null;
+        return type is not null ? CollectionNameByType.GetOrAdd(type, CollectionNameValueFactory) : null;
     }
 
     public static String? GetDatabaseName(this Type? type)
@@ -35,7 +35,7 @@ public static class DocumentModelExtensions
         if (value is TIdentifier identifier)
             return identifier;
 
-        throw new InvalidOperationException($"{typeof(TDocument).Name} identifier type {member.MemberType.Name} does not match declared type {typeof(TIdentifier).Name}.");
+        throw GetIdentifierMismatchException(typeof(TDocument), member.MemberType, typeof(TIdentifier));
     }
 
     public static StringFieldDefinition<TDocument, TIdentifier?>? GetIdentifierFieldDefinition<TDocument, TIdentifier>(this Type? type)
@@ -46,10 +46,34 @@ public static class DocumentModelExtensions
         if (type != typeof(TDocument))
             throw new ArgumentException($"Type of '{type.FullName}' must match '{typeof(TDocument).Name}'.");
 
+        type.ThrowIfIdentifierMismatch<TIdentifier>();
+
         var member = GetIdentifierMemberMap(typeof(TDocument));
         var field = new StringFieldDefinition<TDocument, TIdentifier?>(member.MemberName);
 
         return field;
+    }
+
+    internal static void ThrowIfIdentifierMismatch<TIdentifier>(this Type type)
+    {
+        var member = GetIdentifierMemberMap(type);
+        var memberType = Nullable.GetUnderlyingType(member.MemberType) ?? member.MemberType;
+        if (memberType.IsAssignableFrom(typeof(TIdentifier)) || typeof(TIdentifier).IsAssignableFrom(memberType))
+            return;
+
+        throw GetIdentifierMismatchException(type, member.MemberType, typeof(TIdentifier));
+    }
+
+    private static String CollectionNameValueFactory(Type type)
+    {
+        var name = GetCollectionAttribute(type)?.Name;
+        if (name is not null)
+            return name;
+
+        if (type.IsGenericType)
+            throw new InvalidOperationException($"The collection of generic type '{type}' is unknown, because its name is the same for every type argument. Apply [{nameof(CollectionAttribute)}] to it, or use a type that derives from it.");
+
+        return type.Name;
     }
 
     private static CollectionAttribute? GetCollectionAttribute(MemberInfo type)
@@ -68,6 +92,11 @@ public static class DocumentModelExtensions
     private static BsonMemberMap GetIdentifierMemberMap(Type type)
     {
         return IdentifierByType.GetOrAdd(type, IdentifierMemberMapValueFactory);
+    }
+
+    private static InvalidOperationException GetIdentifierMismatchException(Type type, Type memberType, Type identifierType)
+    {
+        return new InvalidOperationException($"{type.Name} identifier type {memberType.Name} does not match declared type {identifierType.Name}.");
     }
 
     private static BsonMemberMap IdentifierMemberMapValueFactory(Type type)

@@ -44,8 +44,12 @@ Upgrading to 10.5.0:
 
 ### API Response Models
 
-- **`ApiResult` / `ApiResult<T>`** &ndash; API response wrappers with `Detail` collection
+- **`ApiResult` / `ApiResult<T>`** &ndash; API response wrappers with `Detail` collection; `IsValid` is computed from `Detail` with the same rule as `Result.IsValid`, so a client can read a serialized `Result` into one
 - **`ApiResultDetail`** &ndash; serializable detail model with `Code`, `Message`, `Property`, and `Type`
+
+Upgrading to 10.6.0:
+
+- `ApiResult` has a read-only `IsValid` property, which also appears in its JSON. A client that disallows unmapped members can now read a serialized `Result` into `ApiResult`; it used to fail on `IsValid`.
 
 Upgrading to 10.5.0:
 
@@ -74,7 +78,19 @@ builder.Services.ConfigureHttpJsonOptions(t => t.SerializerOptions.AddResultJson
 - **`ResultJsonConverterBase<TValue>`** (in `JsonConverters.Abstract`) &ndash; the shared base class of `ResultDetailJsonConverter`, `ResultJsonConverter` and `ResultJsonConverter<T>`; it cannot be derived from outside this package
 - The converters honor the serializer's naming policy, case-insensitive matching, ignore conditions, unmapped member handling, `AllowDuplicateProperties`, and converters registered for `String`, `ResultType` (such as `JsonStringEnumConverter`), and `T`
 - The converters do not support `ReferenceHandler`. Each `Content` is read and written by its own serializer call, so `Preserve` repeats `$id` values and does not restore objects shared between results, and `IgnoreCycles` does not see a cycle that passes through `Content`. For the same reason, the `Path` of a `JsonException` raised inside a result starts at that value rather than at the root of the document
-- The converters work with source-generated `JsonSerializerContext` metadata and need no reflection; include the result types in the context, for example `[JsonSerializable(typeof(Result<Order>))]`
+- The converters work with source-generated `JsonSerializerContext` metadata; include the result types in the context, for example `[JsonSerializable(typeof(Result<Order>))]`
+
+`ResultJsonConverterFactory` builds each `ResultJsonConverter<T>` at run time, which native AOT does not support in general. In a native AOT app, don't use it or `AddResultJsonConverters`. Register the converters one by one instead, with a `ResultJsonConverter<T>` for every result type:
+
+```csharp
+var options = new JsonSerializerOptions { TypeInfoResolver = OrderJsonSerializerContext.Default };
+
+options.Converters.Add(new ResultCodeJsonConverter());
+options.Converters.Add(new ResultDetailJsonConverter());
+options.Converters.Add(new ResultJsonConverter());
+options.Converters.Add(new ResultJsonConverter<Order>());
+options.Converters.Add(new ResultMessageJsonConverter());
+```
 
 Upgrading to 10.6.0:
 

@@ -5,6 +5,7 @@ using YuckQi.Data.Filtering;
 using YuckQi.Data.Handlers.Read.Abstract;
 using YuckQi.Data.Sorting;
 using YuckQi.Domain.Entities.Abstract.Interfaces;
+using YuckQi.Domain.ValueObjects;
 using YuckQi.Domain.ValueObjects.Abstract.Interfaces;
 using YuckQi.Domain.ValueObjects.Extensions;
 using YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces;
@@ -45,13 +46,36 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var query = sort.Aggregate(CreateQuery(parameters, scope), (t, u) => u.Order == SortOrder.Ascending ? t.OrderBy(u.Expression) : t.OrderByDescending(u.Expression));
-        var documents = await query.Skip(page.GetOffset())
-                                   .Take(page.PageSize)
-                                   .ToListAsync(cancellationToken);
+        var query = CreatePageQuery(parameters, page, sort, scope);
+        var documents = await query.ToListAsync(cancellationToken);
         var entities = MapToEntityCollection(documents);
 
         return entities;
+    }
+
+    protected override IPage<TDomainEntity> DoSearchPage(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+
+        return Task.Run(() => DoSearchPage(parameters, page, sort, scope, CancellationToken.None)).GetAwaiter().GetResult();
+    }
+
+    protected override async Task<IPage<TDomainEntity>> DoSearchPage(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+
+        var query = CreatePageQuery(parameters, page, sort, scope).Statistics(out var statistics);
+        var documents = await query.ToListAsync(cancellationToken);
+        var entities = MapToEntityCollection(documents);
+
+        return new Page<TDomainEntity>(entities, ToTotalCount(statistics.TotalResults), page.PageNumber, page.PageSize);
+    }
+
+    private IAsyncDocumentQuery<TDocument> CreatePageQuery(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, IAsyncDocumentSession scope)
+    {
+        var query = sort.Aggregate(CreateQuery(parameters, scope), (t, u) => u.Order == SortOrder.Ascending ? t.OrderBy(u.Expression) : t.OrderByDescending(u.Expression));
+
+        return query.Skip(page.GetOffset()).Take(page.PageSize);
     }
 
     private IAsyncDocumentQuery<TDocument> CreateQuery(IReadOnlyCollection<FilterCriteria> parameters, IAsyncDocumentSession scope)
@@ -63,5 +87,13 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
             return query;
 
         return query.WaitForNonStaleResults(_options.WaitForNonStaleResultsTimeout);
+    }
+
+    private static Int32 ToTotalCount(Int64 total)
+    {
+        if (total > Int32.MaxValue)
+            throw new InvalidOperationException($"The search matched {total} documents, more than the largest total count a page can report ({Int32.MaxValue}).");
+
+        return (Int32) total;
     }
 }

@@ -27,6 +27,19 @@ public class RecordSchemaTests
     }
 
     [Test]
+    public void Default_WithOverriddenProperties_HonoursInheritedAttributes()
+    {
+        var schema = RecordSchema<OverridingRecord>.Default;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(schema.KeyProperties.Select(t => t.Name), Is.EqualTo(new[] { nameof(OverridingRecord.Code) }));
+            Assert.That(schema.GetColumnName("Name"), Is.EqualTo("full_name"));
+            Assert.That(schema.SelectableProperties.Select(t => t.Name), Is.EquivalentTo(new[] { nameof(OverridingRecord.Code), nameof(OverridingRecord.Name) }));
+        }
+    }
+
+    [Test]
     public void GetColumnName_WithBlankColumnName_ReturnsPropertyName()
     {
         Assert.That(RecordSchema<ResolvableRecord>.Default.GetColumnName("Blank"), Is.EqualTo("Blank"));
@@ -401,5 +414,26 @@ public class RecordSchemaTests
 
         [DataAnnotations.Required]
         public String? Reference { get; set; }
+    }
+
+    public abstract class OverridableRecord
+    {
+        [Key]
+        public abstract Guid Code { get; set; }
+
+        [Column("full_name")]
+        public virtual String Name { get; set; } = String.Empty;
+
+        [NotMapped]
+        public virtual String Display { get; set; } = String.Empty;
+    }
+
+    public class OverridingRecord : OverridableRecord
+    {
+        public override Guid Code { get; set; }
+
+        public override String Name { get; set; } = String.Empty;
+
+        public override String Display { get; set; } = String.Empty;
     }
 }

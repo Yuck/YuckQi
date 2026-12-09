@@ -1,6 +1,7 @@
 using Mapster;
 using MapsterMapper;
 using NUnit.Framework;
+using IMapper = YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces.IMapper;
 
 namespace YuckQi.Extensions.Mapping.Mapster.UnitTests;
 
@@ -216,6 +217,70 @@ public class DefaultMapperTests
     }
 
     [Test]
+    public void Map_WithSourceAndDestinationType_ReturnsNewInstance()
+    {
+        var mapper = new DefaultMapper();
+        var source = new SourceType { Id = 1, Name = "A" };
+
+        var result = mapper.Map(source, typeof(DestinationType));
+
+        Assert.That(result, Is.TypeOf<DestinationType>());
+        Assert.That(((DestinationType) result).Name, Is.EqualTo("A"));
+    }
+
+    [Test]
+    public void Map_WithSourceAndDestinationType_WhenCalledThroughInterface_ReturnsNewInstance()
+    {
+        var mapper = (IMapper) new DefaultMapper();
+        var source = new SourceType { Id = 1, Name = "A" };
+
+        var result = mapper.Map(source, typeof(DestinationType));
+
+        Assert.That(result, Is.TypeOf<DestinationType>());
+        Assert.That(((DestinationType) result).Name, Is.EqualTo("A"));
+    }
+
+    [Test]
+    public void Map_WithSourceAndDestinationType_WhenSourceIsDeclaredAsBaseType_MapsRuntimeType()
+    {
+        var configuration = new TypeAdapterConfig();
+        configuration.NewConfig<DerivedSourceType, DestinationType>().Map(t => t.Name, t => t.Extra);
+        var mapper = new DefaultMapper(configuration);
+        var source = (BaseSourceType) new DerivedSourceType { Extra = "B", Id = 1, Name = "A" };
+
+        var result = mapper.Map(source, typeof(DestinationType));
+
+        Assert.That(((DestinationType) result).Name, Is.EqualTo("B"));
+    }
+
+    [Test]
+    public void Map_WithSourceAndDestinationType_WhenSourceIsDeclaredAsObject_ReturnsNewInstance()
+    {
+        var mapper = new DefaultMapper();
+        var source = (Object) new SourceType { Id = 1, Name = "A" };
+
+        var result = mapper.Map(source, typeof(DestinationType));
+
+        Assert.That(result, Is.TypeOf<DestinationType>());
+    }
+
+    [Test]
+    public void Map_WithSourceAndDestinationType_WhenSourceIsNull_ThrowsArgumentNullException()
+    {
+        var mapper = new DefaultMapper();
+
+        Assert.That(() => mapper.Map((SourceType) null!, typeof(DestinationType)), Throws.ArgumentNullException);
+    }
+
+    [Test]
+    public void Map_WithSourceAndDestinationType_WhenDestinationTypeIsNull_ThrowsArgumentNullException()
+    {
+        var mapper = new DefaultMapper();
+
+        Assert.That(() => mapper.Map(new SourceType(), (Type) null!), Throws.ArgumentNullException);
+    }
+
+    [Test]
     public void Map_WithGenericDestination_ReturnsTypedDestination()
     {
         var mapper = new DefaultMapper(null);
@@ -423,6 +488,61 @@ public class DefaultMapperTests
         var source = new OtherType { Id = 1 };
 
         Assert.That(() => mapper.MapOrNull(source, typeof(SourceType), typeof(DestinationType)), Throws.ArgumentException.With.Property(nameof(ArgumentException.ParamName)).EqualTo("source"));
+    }
+
+    [Test]
+    public void MapOrNull_WithSourceAndDestinationType_ReturnsNewInstance()
+    {
+        var mapper = new DefaultMapper();
+        var source = new SourceType { Id = 1, Name = "A" };
+
+        var result = mapper.MapOrNull(source, typeof(DestinationType));
+
+        Assert.That(result, Is.TypeOf<DestinationType>());
+    }
+
+    [Test]
+    public void MapOrNull_WithSourceAndDestinationType_WhenSourceIsNull_ReturnsNull()
+    {
+        var mapper = new DefaultMapper();
+        var source = default(SourceType);
+
+        var result = mapper.MapOrNull(source, typeof(DestinationType));
+
+        Assert.That(result, Is.Null);
+    }
+
+    [Test]
+    public void MapOrNull_WithSourceAndDestinationType_WhenSourceIsNullableValueType_ReturnsMappedValue()
+    {
+        var mapper = new DefaultMapper();
+        var source = (Int32?) 8;
+
+        var result = mapper.MapOrNull(source, typeof(Int64));
+
+        Assert.That(result, Is.EqualTo(8L).And.TypeOf<Int64>());
+    }
+
+    [Test]
+    public void MapOrNull_WithSourceAndDestinationType_WhenSourceIsNullNullableValueType_ReturnsNull()
+    {
+        var mapper = new DefaultMapper();
+        var source = default(Int32?);
+
+        var result = mapper.MapOrNull(source, typeof(Int64));
+
+        Assert.That(result, Is.Null);
+    }
+
+    [Test]
+    public void MapOrNull_WithSourceAndDestinationType_WhenCalledThroughInterfaceWithNullSource_ReturnsNull()
+    {
+        var mapper = (IMapper) new DefaultMapper();
+        var source = default(SourceType);
+
+        var result = mapper.MapOrNull(source, typeof(DestinationType));
+
+        Assert.That(result, Is.Null);
     }
 
     [Test]

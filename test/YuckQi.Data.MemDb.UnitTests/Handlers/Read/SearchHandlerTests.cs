@@ -510,6 +510,61 @@ public class SearchHandlerTests
         Assert.That(found.Items.Select(t => t.Identifier), Is.EqualTo(new[] { 5, 2, 4, 1, 3 }));
     }
 
+    [Test]
+    public void Search_WithoutSort_OrdersByIdentifier()
+    {
+        var entities = new ConcurrentDictionary<Int32, Person>();
+        var searcher = new SearchHandler<Person, Int32, Object>(entities);
+        var identifiers = new[] { 100, 1, 50, 7, 40, 33 }.Concat(Enumerable.Range(201, 40)).ToList();
+
+        foreach (var identifier in identifiers)
+            entities[identifier] = new Person { Identifier = identifier };
+
+        var pages = Enumerable.Range(1, 6).SelectMany(t => searcher.Search(Array.Empty<FilterCriteria>(), new Page(t, 8), [], new Object()).Items);
+
+        Assert.That(pages.Select(t => t.Identifier), Is.EqualTo(identifiers.Order()));
+    }
+
+    [Test]
+    public void Search_WithTiesInSort_OrdersThemByIdentifier()
+    {
+        var entities = CreatePeople();
+        var searcher = new SearchHandler<Person, Int32, Object>(entities);
+
+        entities[1000] = new Person { Identifier = 1000, LastName = "Jones" };
+        entities[3000] = new Person { Identifier = 3000, LastName = "Jones" };
+
+        var found = searcher.Search(Array.Empty<FilterCriteria>(), new Page(1, 10), [new SortCriteria("LastName", SortOrder.Descending)], new Object());
+
+        Assert.That(found.Items.Select(t => t.Identifier), Is.EqualTo(new[] { 1, 3, 2, 4, 1000, 3000 }));
+    }
+
+    [Test]
+    public void Search_WithoutSort_WhenIdentifierIsString_OrdersByOrdinal()
+    {
+        var entities = new ConcurrentDictionary<String, NamedThing>();
+
+        foreach (var identifier in new[] { "b", "A", "a", "B" })
+            entities[identifier] = new NamedThing { Identifier = identifier };
+
+        var found = new SearchHandler<NamedThing, String, Object>(entities).Search(Array.Empty<FilterCriteria>(), new Page(1, 10), [], new Object());
+
+        Assert.That(found.Items.Select(t => t.Identifier), Is.EqualTo(new[] { "A", "B", "a", "b" }));
+    }
+
+    [Test]
+    public void Search_WithoutSort_WhenIdentifierIsNotComparable_OrdersByText()
+    {
+        var entities = new ConcurrentDictionary<ThingId, Thing>();
+
+        foreach (var identifier in new[] { 3, 1, 10, 2 })
+            entities[new ThingId(identifier)] = new Thing { Identifier = new ThingId(identifier) };
+
+        var found = new SearchHandler<Thing, ThingId, Object>(entities).Search(Array.Empty<FilterCriteria>(), new Page(1, 10), [], new Object());
+
+        Assert.That(found.Items.Select(t => t.Identifier.Value), Is.EqualTo(new[] { 1, 10, 2, 3 }));
+    }
+
     private static ConcurrentDictionary<Int32, Person> CreatePeople()
     {
         var people = new[]
@@ -522,6 +577,8 @@ public class SearchHandlerTests
 
         return new ConcurrentDictionary<Int32, Person>(people.Select(t => new KeyValuePair<Int32, Person>(t.Identifier, t)));
     }
+
+    public record NamedThing : DomainEntityBase<String>;
 
     public record Person : DomainEntityBase<Int32>
     {
@@ -543,4 +600,8 @@ public class SearchHandlerTests
 
         public String Name { get; set; } = String.Empty;
     }
+
+    public record Thing : DomainEntityBase<ThingId>;
+
+    public readonly record struct ThingId(Int32 Value);
 }

@@ -9,9 +9,9 @@ namespace YuckQi.Data.MemDb.Filtering.Internal.Extensions;
 
 internal static class FilterCriteriaExtensions
 {
-    private static readonly MethodInfo ContainsMethod = typeof(String).GetMethod(nameof(String.Contains), [typeof(String), typeof(StringComparison)]) ?? throw new MissingMethodException(nameof(String), nameof(String.Contains));
+    private static readonly MethodInfo CompareOrdinalMethod = typeof(String).GetMethod(nameof(String.CompareOrdinal), [typeof(String), typeof(String)]) ?? throw new MissingMethodException(nameof(String), nameof(String.CompareOrdinal));
 
-    private static readonly MethodInfo EqualsMethod = typeof(Object).GetMethod(nameof(Object.Equals), [typeof(Object), typeof(Object)]) ?? throw new MissingMethodException(nameof(Object), nameof(Object.Equals));
+    private static readonly MethodInfo ContainsMethod = typeof(String).GetMethod(nameof(String.Contains), [typeof(String), typeof(StringComparison)]) ?? throw new MissingMethodException(nameof(String), nameof(String.Contains));
 
     private static readonly MethodInfo ToStringMethod = typeof(Convert).GetMethod(nameof(Convert.ToString), [typeof(Object), typeof(IFormatProvider)]) ?? throw new MissingMethodException(nameof(Convert), nameof(Convert.ToString));
 
@@ -70,6 +70,13 @@ internal static class FilterCriteriaExtensions
         return property;
     }
 
+    private static Boolean HasDefaultOrder(Type type)
+    {
+        var target = Nullable.GetUnderlyingType(type) ?? type;
+
+        return typeof(IComparable).IsAssignableFrom(target) || typeof(IComparable<>).MakeGenericType(target).IsAssignableFrom(target);
+    }
+
     private static Boolean HasNullableIntermediate(Expression parameter, IReadOnlyList<String> path)
     {
         var instance = parameter;
@@ -81,6 +88,22 @@ internal static class FilterCriteriaExtensions
         }
 
         return false;
+    }
+
+    private static Boolean HasOperator(Type type, ExpressionType operation)
+    {
+        var target = Nullable.GetUnderlyingType(type) ?? type;
+        if (Type.GetTypeCode(target) is >= TypeCode.Char and <= TypeCode.Double)
+            return true;
+
+        var name = operation switch
+        {
+            ExpressionType.Equal => "op_Equality",
+            ExpressionType.NotEqual => "op_Inequality",
+            _ => $"op_{operation}"
+        };
+
+        return target.GetMethod(name, BindingFlags.Public | BindingFlags.Static, [target, target]) is not null;
     }
 
     private static Boolean IsCollection(Type type)
@@ -102,6 +125,26 @@ internal static class FilterCriteriaExtensions
             Single number => number == MathF.Truncate(number),
             _ => true
         };
+    }
+
+    private static Expression ToCompareCall(Expression left, Expression right)
+    {
+        if (left.Type == typeof(String))
+            return Expression.Call(CompareOrdinalMethod, left, right);
+
+        var type = typeof(Comparer<>).MakeGenericType(left.Type);
+        var compare = type.GetMethod(nameof(Comparer<Object>.Compare), [left.Type, left.Type]) ?? throw new MissingMethodException(type.Name, nameof(Comparer<Object>.Compare));
+
+        return Expression.Call(Expression.Property(null, type, nameof(Comparer<Object>.Default)), compare, left, right);
+    }
+
+    private static Expression ToCompareExpression(Expression left, Expression right, ExpressionType operation)
+    {
+        var compared = Expression.MakeBinary(operation, ToCompareCall(left, right), Expression.Constant(0));
+        if (! CanBeNull(left.Type))
+            return compared;
+
+        return Expression.AndAlso(Expression.Not(Expression.OrElse(ToIsNullExpression(left), ToIsNullExpression(right))), compared);
     }
 
     private static Expression ToComparisonExpression(Expression member, FilterCriteria criteria, Func<Expression, Expression, Expression> compare)
@@ -141,10 +184,13 @@ internal static class FilterCriteriaExtensions
 
     private static Expression ToEqualExpression(Expression left, Expression right)
     {
-        if (! UsesEqualsMethod(left.Type))
+        if (HasOperator(left.Type, ExpressionType.Equal))
             return Expression.Equal(left, right);
 
-        return Expression.Call(EqualsMethod, ToType(left, typeof(Object)), ToType(right, typeof(Object)));
+        var type = typeof(EqualityComparer<>).MakeGenericType(left.Type);
+        var equals = type.GetMethod(nameof(EqualityComparer<Object>.Equals), [left.Type, left.Type]) ?? throw new MissingMethodException(type.Name, nameof(EqualityComparer<Object>.Equals));
+
+        return Expression.Call(Expression.Property(null, type, nameof(EqualityComparer<Object>.Default)), equals, left, right);
     }
 
     private static Expression ToExpression(FilterCriteria criteria, ParameterExpression parameter, StringComparison comparison)
@@ -155,11 +201,11 @@ internal static class FilterCriteriaExtensions
         {
             FilterOperation.Contains => ToContainsExpression(member, criteria, comparison),
             FilterOperation.Equal => ToComparisonExpression(member, criteria, ToEqualExpression),
-            FilterOperation.GreaterThan => ToOrderingExpression(member, criteria, Expression.GreaterThan),
-            FilterOperation.GreaterThanOrEqual => ToOrderingExpression(member, criteria, Expression.GreaterThanOrEqual),
+            FilterOperation.GreaterThan => ToOrderingExpression(member, criteria, ExpressionType.GreaterThan),
+            FilterOperation.GreaterThanOrEqual => ToOrderingExpression(member, criteria, ExpressionType.GreaterThanOrEqual),
             FilterOperation.In => ToInExpression(member, criteria),
-            FilterOperation.LessThan => ToOrderingExpression(member, criteria, Expression.LessThan),
-            FilterOperation.LessThanOrEqual => ToOrderingExpression(member, criteria, Expression.LessThanOrEqual),
+            FilterOperation.LessThan => ToOrderingExpression(member, criteria, ExpressionType.LessThan),
+            FilterOperation.LessThanOrEqual => ToOrderingExpression(member, criteria, ExpressionType.LessThanOrEqual),
             FilterOperation.NotEqual => ToComparisonExpression(member, criteria, ToNotEqualExpression),
             _ => throw new NotSupportedException()
         };
@@ -215,7 +261,7 @@ internal static class FilterCriteriaExtensions
 
     private static Expression ToNotEqualExpression(Expression left, Expression right)
     {
-        if (! UsesEqualsMethod(left.Type))
+        if (HasOperator(left.Type, ExpressionType.NotEqual))
             return Expression.NotEqual(left, right);
 
         return Expression.Not(ToEqualExpression(left, right));
@@ -253,14 +299,15 @@ internal static class FilterCriteriaExtensions
         return underlying is null ? integral : typeof(Nullable<>).MakeGenericType(integral);
     }
 
-    private static Expression ToOrderingExpression(Expression member, FilterCriteria criteria, Func<Expression, Expression, Expression> compare)
+    private static Expression ToOrderingExpression(Expression member, FilterCriteria criteria, ExpressionType operation)
     {
-        return ToComparisonExpression(member, criteria, (left, right) =>
-        {
-            var type = ToOrderableType(left.Type);
+        var type = ToOrderableType(member.Type);
+        if (HasOperator(type, operation))
+            return ToComparisonExpression(member, criteria, (left, right) => Expression.MakeBinary(operation, ToType(left, ToOrderableType(left.Type)), ToType(right, ToOrderableType(right.Type))));
+        if (! HasDefaultOrder(type))
+            throw new ArgumentException($"'{criteria.FieldName}' is of type {type.Name}, which has no order, so {criteria.Operation} cannot filter on it.");
 
-            return compare(ToType(left, type), ToType(right, type));
-        });
+        return ToComparisonExpression(member, criteria, (left, right) => ToCompareExpression(left, right, operation));
     }
 
     private static Expression ToType(Expression expression, Type type)
@@ -288,10 +335,5 @@ internal static class FilterCriteriaExtensions
         {
             throw new ArgumentException($"The filter value '{value}' on '{fieldName}' cannot be converted to {target.Name}.", exception);
         }
-    }
-
-    private static Boolean UsesEqualsMethod(Type type)
-    {
-        return type == typeof(Object) || type.IsInterface;
     }
 }

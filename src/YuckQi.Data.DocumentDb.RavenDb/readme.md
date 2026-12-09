@@ -44,7 +44,7 @@ RavenDB cannot move a stored document to another collection: `Revise` keeps the 
 
 `Get` by identifier loads the document (`LoadAsync`), so it sees documents stored or changed earlier in the session and documents saved by anyone else, as the other providers do.
 
-`Get` and `GetList` with filter criteria or an expression, and `Search` (both its count and its page), run a RavenDB query against an index instead:
+`Get` and `GetList` with filter criteria or an expression, and `Search`, run a RavenDB query against an index instead:
 
 - A query does not see documents stored, changed or deleted in the session but not saved yet; call `SaveChanges` first.
 - RavenDB updates indexes in the background, so a query can return stale results that miss documents saved moments earlier, including by the same unit of work. By default the handlers do not wait for the index.
@@ -57,6 +57,12 @@ var handler = new RetrievalHandler<Customer, Guid, IAsyncDocumentSession>(option
 ```
 
 Each query then calls `WaitForNonStaleResults`, and throws `TimeoutException` when the index is still stale after the timeout (`DocumentConventions.WaitForNonStaleResultsTimeout`, 15 seconds by default, when it is `null`). Waiting costs time on every query; to pay it once per write instead, call `scope.Advanced.WaitForIndexesAfterSaveChanges()` on the session before `SaveChanges`.
+
+`Search` takes the total from the statistics of the query that reads the page, so both come from the same state of the index, and it throws `InvalidOperationException` when more than `Int32.MaxValue` documents match.
+
+## Session limits
+
+RavenDB allows 30 requests in a session by default, and throws `InvalidOperationException` ("The maximum number of requests (30) allowed for this session has been reached") on the next one. A `UnitOfWork` keeps one session until it is disposed, also after `SaveChanges`, and each of these is a request unless the session already has the document: `Get`, `GetList`, `Search`, a single `Revise`, a batch `Revise`, and `SaveChanges`. So keep units of work short, such as one for each item of a job, and use the batch overloads. For one that needs more, raise the limit on its session with `unitOfWork.Scope.Advanced.MaxNumberOfRequestsPerSession`, or for every session with `DocumentConventions.MaxNumberOfRequestsPerSession`.
 
 ## Filtering
 
@@ -83,6 +89,7 @@ RavenDB document ids are strings, so document types must expose a `public String
 
 Upgrading to 10.6.0:
 
+- `Search` sends one query instead of two, and throws `InvalidOperationException` when more than `Int32.MaxValue` documents match.
 - The identifier property is found with the document store's `FindIdentityProperty` convention instead of always being `Id`. `GetIdentifier` and `SetDocumentId` have overloads that take `DocumentConventions`.
 - `UnitOfWork.Scope` and `SaveChanges` throw `ObjectDisposedException` after `Dispose`. `Scope` used to be `null`, and `SaveChanges` threw an `InvalidOperationException` without a message.
 

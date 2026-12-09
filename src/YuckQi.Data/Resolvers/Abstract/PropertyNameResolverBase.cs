@@ -16,7 +16,7 @@ public abstract class PropertyNameResolverBase : IPropertyNameResolver
         return result;
     }
 
-    public IPropertyNameResolver WithMapping<TDomainEntity, TPersistenceModel>(Expression<Func<TDomainEntity, Object>> from, Expression<Func<TPersistenceModel, Object>> to)
+    public virtual PropertyNameResolverBase WithMapping<TDomainEntity, TPersistenceModel>(Expression<Func<TDomainEntity, Object>> from, Expression<Func<TPersistenceModel, Object>> to)
     {
         return new MappedPropertyNameResolver(this, new Dictionary<String, String> { { from.GetPath(), to.GetPath() } });
     }

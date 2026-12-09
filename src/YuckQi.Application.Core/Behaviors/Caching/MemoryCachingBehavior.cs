@@ -15,6 +15,13 @@ public class MemoryCachingBehavior<TRequest, TResponse>(IMemoryCache cache, IOpt
         var stopwatch = Stopwatch.StartNew();
         var type = typeof(TRequest).Name;
         var key = (String) request.CacheKey;
+        if (String.IsNullOrWhiteSpace(key))
+        {
+            logger.LogWarning("Memory cache skipped for '{type}' because its cache key is not set.", type);
+
+            return await next(request, cancellationToken);
+        }
+
         var settings = configuration.Value;
         var serializer = new CachedResponseSerializer<TResponse>(settings.SerializerOptions);
         var storageKey = default(CacheStorageKey);

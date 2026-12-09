@@ -186,6 +186,61 @@ public class EntityCopyTests
         }
     }
 
+    [Test]
+    public void Create_WithLongChain_CopiesEveryLink()
+    {
+        var entities = new ConcurrentDictionary<Int32, Order>();
+        var order = CreateOrder(1);
+        var last = order;
+
+        for (var i = 0; i < 100_000; i++)
+        {
+            last.Parent = new Order { Identifier = i };
+            last = last.Parent;
+        }
+
+        new CreationHandler<Order, Int32, Object>(entities).Create(order, new Object());
+
+        var links = 0;
+        for (var (original, copy) = (order.Parent, entities[1].Parent); copy is not null; (original, copy) = (original?.Parent, copy.Parent))
+        {
+            if (! ReferenceEquals(original, copy) && original?.Identifier == copy.Identifier)
+                links++;
+        }
+
+        Assert.That(links, Is.EqualTo(100_000));
+    }
+
+    [Test]
+    public void Create_WithReferencesInsideStructs_CopiesThem()
+    {
+        var entities = new ConcurrentDictionary<Int32, Order>();
+        var order = CreateOrder(1);
+
+        order.Boxed = new OrderNote(["boxed"]);
+        order.Note = new OrderNote(["inline"]);
+        order.Notes = [new OrderNote(["first"]), null];
+        order.OptionalNote = new OrderNote(["optional"]);
+
+        new CreationHandler<Order, Int32, Object>(entities).Create(order, new Object());
+
+        var stored = entities[1];
+
+        ((OrderNote) order.Boxed).Lines[0] = "changed";
+        order.Note.Lines[0] = "changed";
+        order.Notes[0].GetValueOrDefault().Lines[0] = "changed";
+        order.OptionalNote.GetValueOrDefault().Lines[0] = "changed";
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(((OrderNote?) stored.Boxed)?.Lines, Is.EqualTo(new[] { "boxed" }));
+            Assert.That(stored.Note.Lines, Is.EqualTo(new[] { "inline" }));
+            Assert.That(stored.Notes[0]?.Lines, Is.EqualTo(new[] { "first" }));
+            Assert.That(stored.Notes[1], Is.Null);
+            Assert.That(stored.OptionalNote?.Lines, Is.EqualTo(new[] { "optional" }));
+        }
+    }
+
     private static Order CreateOrder(Int32 identifier)
     {
         return new Order
@@ -213,6 +268,14 @@ public class EntityCopyTests
 
         public OrderAddress? BillingAddress { get; set; }
 
+        public Object? Boxed { get; set; }
+
+        public OrderNote Note { get; set; }
+
+        public OrderNote?[] Notes { get; set; } = [];
+
+        public OrderNote? OptionalNote { get; set; }
+
         public List<String> Tags { get; set; } = [];
 
         public Int32[] Quantities { get; set; } = [];
@@ -226,4 +289,6 @@ public class EntityCopyTests
     {
         public String City { get; set; } = String.Empty;
     }
+
+    public readonly record struct OrderNote(String[] Lines);
 }

@@ -385,6 +385,43 @@ public class FilterCriteriaExtensionTests
         });
     }
 
+    [Test]
+    public void FilterCriteria_InOperation_WithinParameterLimit_BindsEachElement()
+    {
+        var bound = Bind(new[] { new FilterCriteria("Id", FilterOperation.In, new[] { 1, 2 }) }.ToDynamicParameters(null, 2));
+
+        Assert.That(bound.Select(t => t.ParameterName), Is.EqualTo(new[] { "p0_0", "p0_1" }));
+    }
+
+    [Test]
+    public void FilterCriteria_InOperation_OverParameterLimit_BindsJsonArrayWithoutNulls()
+    {
+        var bound = Bind(new[] { new FilterCriteria("Id", FilterOperation.In, new Int32?[] { 1, null, 2, 3 }) }.ToDynamicParameters(null, 2));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(bound.Select(t => t.ParameterName), Is.EqualTo(new[] { "p0" }));
+            Assert.That(bound[0].DbType, Is.EqualTo(DbType.String));
+            Assert.That(bound[0].Value, Is.EqualTo("[1,2,3]"));
+        }
+    }
+
+    [Test]
+    public void FilterCriteria_InOperation_WithEnumsOverParameterLimit_BindsUnderlyingValues()
+    {
+        var bound = Bind(new[] { new FilterCriteria("Day", FilterOperation.In, new[] { DayOfWeek.Monday, DayOfWeek.Friday }) }.ToDynamicParameters(null, 1));
+
+        Assert.That(bound[0].Value, Is.EqualTo("[1,5]"));
+    }
+
+    [Test]
+    public void FilterCriteria_InOperation_WithOtherTypesOverParameterLimit_BindsEachElement()
+    {
+        var bound = Bind(new[] { new FilterCriteria("Price", FilterOperation.In, new[] { 1.5m, 2.5m }) }.ToDynamicParameters(null, 1));
+
+        Assert.That(bound.Select(t => t.ParameterName), Is.EqualTo(new[] { "p0_0", "p0_1" }));
+    }
+
     private static List<DbParameter> Bind(DynamicParameters parameters)
     {
         var bound = new List<DbParameter>();

@@ -52,6 +52,26 @@ public class DocumentModelExtensionTests
     }
 
     [Test]
+    public void GetCollectionName_WithGenericTypeAndCollectionAttribute_ReturnsAttributeName()
+    {
+        Assert.That(typeof(DecoratedGenericDocument<Int32>).GetCollectionName(), Is.EqualTo("Generics"));
+    }
+
+    [Test]
+    public void GetCollectionName_WithGenericTypeWithoutCollectionAttribute_ThrowsInvalidOperationException()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(() => typeof(GenericDocument<Int32>).GetCollectionName());
+
+        Assert.That(exception?.Message, Does.Contain("GenericDocument").And.Contain(nameof(CollectionAttribute)));
+    }
+
+    [Test]
+    public void GetCollectionName_WithTypeDerivedFromGenericType_ReturnsTypeName()
+    {
+        Assert.That(typeof(ClosedDocument).GetCollectionName(), Is.EqualTo(nameof(ClosedDocument)));
+    }
+
+    [Test]
     public void GetCollectionName_WithoutCollectionAttribute_ReturnsTypeName()
     {
         var name = typeof(SurLaTableDocument).GetCollectionName();
@@ -205,6 +225,22 @@ public class DocumentModelExtensionTests
     }
 
     [Test]
+    public void GetIdentifierFieldDefinition_WithOtherIdentifierType_ThrowsInvalidOperationException()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<InvalidOperationException>(() => typeof(SurLaTableDocument).GetIdentifierFieldDefinition<SurLaTableDocument, Int64>());
+            Assert.Throws<InvalidOperationException>(() => typeof(SurLaTableDocument).GetIdentifierFieldDefinition<SurLaTableDocument, String>());
+        }
+    }
+
+    [Test]
+    public void GetIdentifierFieldDefinition_WithNullableIdMember_Succeeds()
+    {
+        Assert.That(typeof(NullableIdentifierDocument).GetIdentifierFieldDefinition<NullableIdentifierDocument, Int32>(), Is.Not.Null);
+    }
+
+    [Test]
     public void GetIdentifierFieldDefinition_WithClassMapIdMember_RendersIdField()
     {
         var field = typeof(ClassMappedDocument).GetIdentifierFieldDefinition<ClassMappedDocument, Int32>();
@@ -267,5 +303,23 @@ public class DocumentModelExtensionTests
     public class UndecoratedDocument
     {
         public String Name { get; set; } = String.Empty;
+    }
+
+    public class ClosedDocument : GenericDocument<Int32>;
+
+    [Collection("Generics")]
+    public class DecoratedGenericDocument<T>
+    {
+        public T? Value { get; set; }
+    }
+
+    public class GenericDocument<T>
+    {
+        public T? Value { get; set; }
+    }
+
+    public class NullableIdentifierDocument
+    {
+        public Int32? Id { get; set; }
     }
 }

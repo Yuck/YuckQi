@@ -110,9 +110,9 @@ public class FilteredReadCommandTests
         });
     }
 
-    private static ISqlGenerator CreateSqlGenerator()
+    private static ISqlGenerator<OrderRecord> CreateSqlGenerator()
     {
-        var generator = new Mock<ISqlGenerator>();
+        var generator = new Mock<ISqlGenerator<OrderRecord>>();
 
         generator.Setup(t => t.DbTypeMap).Returns(new DbTypeMap(new Dictionary<Type, DbType>()));
         generator.Setup(t => t.GenerateCountQuery(It.IsAny<IReadOnlyCollection<FilterCriteria>>())).Returns(CountQuery);

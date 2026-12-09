@@ -6,19 +6,34 @@ on:
       - "v*"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   publish:
     name: Build, Pack, and Publish
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.4xx"
+
+      - name: Check that the tag matches the package versions
+        run: |
+          expected="${GITHUB_REF_NAME#v}"
+          for project in src/*/*.csproj; do
+            version="$(dotnet msbuild "$project" -getProperty:PackageVersion)"
+            if [ "$version" != "$expected" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match version '$version' of $project."
+              exit 1
+            fi
+          done
 
       - name: Restore
         run: dotnet restore YuckQi.slnx
@@ -33,4 +48,5 @@ jobs:
         run: dotnet pack YuckQi.slnx --no-build -c Release -o ./artifacts
 
       - name: Publish to NuGet
-        run: dotnet nuget push "./artifacts/*.nupkg" --api-key "${{ secrets.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+        # A package version that is already on NuGet fails a tag push. To finish a release that was only partly pushed, run this workflow manually on its tag.
+        run: dotnet nuget push "./artifacts/*.nupkg" --api-key "${{ secrets.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json ${{ github.event_name == 'workflow_dispatch' && '--skip-duplicate' || '' }}

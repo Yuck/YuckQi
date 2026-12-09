@@ -127,7 +127,7 @@ public class PhysicalDeletionHandlerTests
 
     private static PhysicalDeletionHandler<Order, OrderKey, IDbTransaction, OrderRecord> CreateHandler(IMapper? mapper = null)
     {
-        var generator = new Mock<ISqlGenerator>();
+        var generator = new Mock<ISqlGenerator<OrderRecord>>();
 
         generator.Setup(t => t.GenerateDeleteCommand()).Returns(DeleteCommand);
         generator.Setup(t => t.ParameterNaming).Returns(ParameterNaming.PropertyName);

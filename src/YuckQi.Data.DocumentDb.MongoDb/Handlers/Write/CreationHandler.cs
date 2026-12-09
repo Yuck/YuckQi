@@ -23,6 +23,8 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
         ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
+        DocumentType.ThrowIfIdentifierMismatch<TIdentifier>();
+
         var list = entities.Select(PreProcess).ToList();
         if (list.Count == 0)
             return list;
@@ -56,6 +58,8 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
         ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
+        DocumentType.ThrowIfIdentifierMismatch<TIdentifier>();
+
         var list = entities.Select(PreProcess).ToList();
         if (list.Count == 0)
             return list;
@@ -88,6 +92,8 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
     {
         ArgumentNullException.ThrowIfNull(scope);
 
+        DocumentType.ThrowIfIdentifierMismatch<TIdentifier>();
+
         var database = scope.Client.GetDatabase(databaseName ?? DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var document = MapToData(entity) ?? throw new DocumentMappingException<TDomainEntity, TDocument>(Operation);
@@ -106,6 +112,8 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
     protected override async Task<TIdentifier?> DoCreate(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
+
+        DocumentType.ThrowIfIdentifierMismatch<TIdentifier>();
 
         var database = scope.Client.GetDatabase(databaseName ?? DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());

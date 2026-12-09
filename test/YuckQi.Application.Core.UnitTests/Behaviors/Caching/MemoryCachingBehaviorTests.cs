@@ -39,6 +39,21 @@ public class MemoryCachingBehaviorTests
     }
 
     [Test]
+    public async Task Handle_WhenCacheKeyIsDefault_CallsNextAndDoesNotCacheResponse()
+    {
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        var behavior = CreateBehavior<Int32>(cache, new MemoryCachingBehaviorOptions());
+        var request = new CacheablePingRequest { CacheKey = default };
+
+        var first = await behavior.Handle(request, (t, u) => new ValueTask<Int32>(1), CancellationToken.None);
+        var second = await behavior.Handle(request, (t, u) => new ValueTask<Int32>(2), CancellationToken.None);
+
+        Assert.That(first, Is.EqualTo(1));
+        Assert.That(second, Is.EqualTo(2));
+        Assert.That(cache.Count, Is.Zero);
+    }
+
+    [Test]
     public async Task Handle_WhenCacheMiss_CallsNextAndCachesResponse()
     {
         var memoryCache = new MemoryCache(new MemoryCacheOptions());

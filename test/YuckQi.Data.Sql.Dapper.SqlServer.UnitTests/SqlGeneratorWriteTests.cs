@@ -23,7 +23,7 @@ public class SqlGeneratorWriteTests
         var generator = new SqlGenerator<OrderRecord>();
         var sql = generator.GenerateInsertCommand().Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("insert into [sales].[orders] ([Id], [Name], [DueOn], [ShippedOn], [CutoffAt], [AccessRoleIds], [created_at], [RevisionMoment], [SearchText]) values (@Id, @Name, @DueOn, @ShippedOn, @CutoffAt, @AccessRoleIds, @CreationMoment, @RevisionMoment, @SearchText);"));
+        Assert.That(sql, Is.EqualTo("insert into [sales].[orders] ([Id], [Name], [DueOn], [ShippedOn], [CutoffAt], [AccessRoleIds], [created_at], [RevisionMoment], [SearchText]) values (@Id, @Name, @DueOn, @ShippedOn, @CutoffAt, @AccessRoleIds, @CreationMoment, @RevisionMoment, @SearchText); select @@rowcount;"));
     }
 
     [Test]
@@ -32,7 +32,7 @@ public class SqlGeneratorWriteTests
         var generator = new SqlGenerator<OrderRecord>();
         var sql = generator.GenerateUpdateCommand().Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("update [sales].[orders] set [Name] = @Name, [DueOn] = @DueOn, [ShippedOn] = @ShippedOn, [CutoffAt] = @CutoffAt, [AccessRoleIds] = @AccessRoleIds, [RevisionMoment] = @RevisionMoment, [ArchivedAt] = @ArchivedAt, [SearchText] = @SearchText where ([Id] = @Id);"));
+        Assert.That(sql, Is.EqualTo("update [sales].[orders] set [Name] = @Name, [DueOn] = @DueOn, [ShippedOn] = @ShippedOn, [CutoffAt] = @CutoffAt, [AccessRoleIds] = @AccessRoleIds, [RevisionMoment] = @RevisionMoment, [ArchivedAt] = @ArchivedAt, [SearchText] = @SearchText where ([Id] = @Id); select @@rowcount;"));
     }
 
     [Test]
@@ -41,7 +41,7 @@ public class SqlGeneratorWriteTests
         var generator = new SqlGenerator<OrderRecord>();
         var sql = generator.GenerateDeleteCommand().Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("delete from [sales].[orders] where ([Id] = @Id);"));
+        Assert.That(sql, Is.EqualTo("delete from [sales].[orders] where ([Id] = @Id); select @@rowcount;"));
     }
 
     [Test]
@@ -102,7 +102,7 @@ public class SqlGeneratorWriteTests
         var generator = new SqlGenerator<KeyedWriteRecord>();
         var sql = generator.GenerateDeleteCommand().Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("delete from [Keyed] where ([TenantId] = @TenantId) and ([record_code] = @Code);"));
+        Assert.That(sql, Is.EqualTo("delete from [Keyed] where ([TenantId] = @TenantId) and ([record_code] = @Code); select @@rowcount;"));
     }
 
     [Test]
@@ -111,7 +111,7 @@ public class SqlGeneratorWriteTests
         var generator = new SqlGenerator<KeyedWriteRecord>();
         var sql = generator.GenerateUpdateCommand().Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("update [Keyed] set [Id] = @Id where ([TenantId] = @TenantId) and ([record_code] = @Code);"));
+        Assert.That(sql, Is.EqualTo("update [Keyed] set [Id] = @Id where ([TenantId] = @TenantId) and ([record_code] = @Code); select @@rowcount;"));
     }
 
     [Test]
@@ -129,7 +129,7 @@ public class SqlGeneratorWriteTests
         var generator = new SqlGenerator<KeyedWriteRecord>();
         var sql = generator.GenerateInsertCommand().Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("insert into [Keyed] ([TenantId], [record_code], [Id]) values (@TenantId, @Code, @Id);"));
+        Assert.That(sql, Is.EqualTo("insert into [Keyed] ([TenantId], [record_code], [Id]) values (@TenantId, @Code, @Id); select @@rowcount;"));
     }
 
     [Test]
@@ -138,7 +138,7 @@ public class SqlGeneratorWriteTests
         var generator = new SqlGenerator<ImplicitKeyWriteRecord>();
         var sql = generator.GenerateUpdateCommand().Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("update [ImplicitKey] set [Name] = @Name where ([Id] = @Id);"));
+        Assert.That(sql, Is.EqualTo("update [ImplicitKey] set [Name] = @Name where ([Id] = @Id); select @@rowcount;"));
     }
 
     [Test]
@@ -197,6 +197,12 @@ public class SqlGeneratorWriteTests
     }
 
     [Test]
+    public void AffectedRowsRetrieval_IsScalar()
+    {
+        Assert.That(new SqlGenerator<OrderRecord>().AffectedRowsRetrieval, Is.EqualTo(AffectedRowsRetrieval.Scalar));
+    }
+
+    [Test]
     public void GeneratedKeyRetrieval_IsScalar()
     {
         Assert.That(new SqlGenerator<OrderRecord>().GeneratedKeyRetrieval, Is.EqualTo(GeneratedKeyRetrieval.Scalar));
@@ -223,7 +229,7 @@ public class SqlGeneratorWriteTests
         var generator = new SqlGenerator<ProvidedKeyWriteRecord>();
         var sql = generator.GenerateInsertCommand().Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("insert into [ProvidedKey] ([Id], [Name]) values (@Id, @Name);"));
+        Assert.That(sql, Is.EqualTo("insert into [ProvidedKey] ([Id], [Name]) values (@Id, @Name); select @@rowcount;"));
     }
 
     [Test]

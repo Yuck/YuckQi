@@ -40,6 +40,20 @@ public class DistributedCachingBehaviorTests
     }
 
     [Test]
+    public async Task Handle_WhenCacheKeyIsDefault_CallsNextAndDoesNotCacheResponse()
+    {
+        var cache = CreateCache();
+        var behavior = CreateBehavior<Int32>(cache, new DistributedCachingBehaviorOptions());
+        var request = new CacheablePingRequest { CacheKey = default };
+
+        var first = await behavior.Handle(request, (t, u) => new ValueTask<Int32>(1), CancellationToken.None);
+        var second = await behavior.Handle(request, (t, u) => new ValueTask<Int32>(2), CancellationToken.None);
+
+        Assert.That(first, Is.EqualTo(1));
+        Assert.That(second, Is.EqualTo(2));
+    }
+
+    [Test]
     public async Task Handle_WhenCacheMiss_CallsNextAndCachesResponse()
     {
         var cache = new Mock<IDistributedCache>();

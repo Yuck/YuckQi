@@ -14,21 +14,23 @@ public static class PredicateFilterExtensions
         return [.. Collect<TDomainEntity>(predicate.Body, predicate.Parameters.First())];
     }
 
-    private static Object? CoerceToEnum(Object? value, Type memberType)
+    private static Object? CoerceToMember(Object? value, Type memberType)
     {
         if (value is null)
             return null;
 
         var type = Nullable.GetUnderlyingType(memberType) ?? memberType;
 
-        if (! type.IsEnum || type.IsInstanceOfType(value) || ! IsIntegral(value))
+        if (type.IsInstanceOfType(value) || ! IsIntegral(value.GetType()))
+            return value;
+        if (! type.IsEnum && type != typeof(Char) && ! IsIntegral(type))
             return value;
 
         try
         {
-            var underlying = Convert.ChangeType(value, Enum.GetUnderlyingType(type), CultureInfo.InvariantCulture);
+            var converted = Convert.ChangeType(value, type.IsEnum ? Enum.GetUnderlyingType(type) : type, CultureInfo.InvariantCulture);
 
-            return Enum.ToObject(type, underlying);
+            return type.IsEnum ? Enum.ToObject(type, converted) : converted;
         }
         catch (OverflowException)
         {
@@ -46,6 +48,12 @@ public static class PredicateFilterExtensions
 
         if (expression is MethodCallExpression methodCall)
             return [ToMethodCallFilter<TDomainEntity>(methodCall, parameter)];
+
+        if (IsBooleanMember(expression))
+            return [ToBooleanFilter<TDomainEntity>(expression, true, parameter)];
+
+        if (expression is UnaryExpression { NodeType: ExpressionType.Not } negation && IsBooleanMember(negation.Operand))
+            return [ToBooleanFilter<TDomainEntity>(negation.Operand, false, parameter)];
 
         throw new NotSupportedException($"Expression of type '{expression.NodeType}' is not supported.");
     }
@@ -150,6 +158,11 @@ public static class PredicateFilterExtensions
         return ! comparer.Equals(expected);
     }
 
+    private static Boolean IsBooleanMember(Expression expression)
+    {
+        return expression.Type == typeof(Boolean) && expression.RemoveConversions() is MemberExpression;
+    }
+
     private static Boolean IsCollectionContains(MethodCallExpression methodCall)
     {
         if (methodCall.Method.Name != nameof(Enumerable.Contains))
@@ -164,12 +177,12 @@ public static class PredicateFilterExtensions
         return methodCall.Arguments.Count == 2;
     }
 
-    private static Boolean IsIntegral(Object value)
+    private static Boolean IsIntegral(Type type)
     {
-        if (value is Enum)
+        if (type.IsEnum)
             return false;
 
-        return Type.GetTypeCode(value.GetType()) is TypeCode.SByte or TypeCode.Byte or TypeCode.Int16 or TypeCode.UInt16 or TypeCode.Int32 or TypeCode.UInt32 or TypeCode.Int64 or TypeCode.UInt64;
+        return Type.GetTypeCode(type) is TypeCode.SByte or TypeCode.Byte or TypeCode.Int16 or TypeCode.UInt16 or TypeCode.Int32 or TypeCode.UInt32 or TypeCode.Int64 or TypeCode.UInt64;
     }
 
     private static Boolean IsStringContains(MethodCallExpression methodCall)
@@ -197,6 +210,13 @@ public static class PredicateFilterExtensions
             UnaryExpression { NodeType: ExpressionType.Convert } conversion when conversion.Type.IsByRefLike => conversion.Operand,
             _ => expression
         };
+    }
+
+    private static FilterExpression<TDomainEntity> ToBooleanFilter<TDomainEntity>(Expression expression, Boolean value, ParameterExpression parameter)
+    {
+        var member = GetMember(expression, parameter);
+
+        return new FilterExpression<TDomainEntity>(ToLambda<TDomainEntity>(member, parameter), FilterOperation.Equal, value);
     }
 
     private static FilterExpression<TDomainEntity> ToComparisonFilter<TDomainEntity>(BinaryExpression comparison, ParameterExpression parameter)
@@ -233,7 +253,7 @@ public static class PredicateFilterExtensions
     private static FilterExpression<TDomainEntity> ToFilter<TDomainEntity>(Expression memberSide, FilterOperation operation, Expression valueSide, ParameterExpression parameter)
     {
         var member = GetMember(memberSide, parameter);
-        var value = CoerceToEnum(Evaluate(valueSide), member.Type);
+        var value = CoerceToMember(Evaluate(valueSide), member.Type);
 
         return new FilterExpression<TDomainEntity>(ToLambda<TDomainEntity>(member, parameter), operation, value);
     }
@@ -251,7 +271,7 @@ public static class PredicateFilterExtensions
         if (HasCustomComparer(values))
             throw new NotSupportedException($"The collection '{source}' has its own comparer, which {nameof(FilterOperation.In)} cannot apply.");
 
-        var items = values.Cast<Object?>().Select(t => CoerceToEnum(t, member.Type)).ToArray();
+        var items = values.Cast<Object?>().Select(t => CoerceToMember(t, member.Type)).ToArray();
 
         return new FilterExpression<TDomainEntity>(ToLambda<TDomainEntity>(member, parameter), FilterOperation.In, items);
     }

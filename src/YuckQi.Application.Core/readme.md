@@ -54,6 +54,7 @@ Pipeline behaviors are organized by purpose in subfolders and namespaces:
 Upgrading to 10.6.0:
 
 - `MemoryCachingBehaviorOptions.CacheDuration` and `DistributedCachingBehaviorOptions.CacheDuration` throw `ArgumentOutOfRangeException` when set to zero or less. Such a value used to be accepted, and every cached request then threw after its handler had run. Use `null` for no expiration.
+- A request whose `CacheKey` is `default` is not cached, and a warning is logged. All such requests used to share one entry and get each other's responses. `default(CacheKey)` converts to an empty string instead of `null`.
 - `CacheKeyFactory.TryParse` rejects lowercase escapes such as `%3a`, which `Create` never writes. A hand-written key that uses them is treated as an opaque key.
 - `ValidationResponse` and `ValidationResponse<T>` equality compares `ValidationResults` item by item, in order, instead of by reference.
 
@@ -205,13 +206,14 @@ services.AddSingleton<ICacheDependencyGraph>(CacheDependencyGraph.Create(/* … 
 
 - **Caching** should run so that on a hit it can short-circuit before the handler (and before invalidation for that same request, which would not apply to a pure read anyway).
 - **Invalidation** must run *after* the handler so seeds come from the completed response.
+- **Invalidation must wrap the commit.** If the transaction is committed by another behavior (or by the caller, after `Send` returns), a read that runs between the invalidation and the commit caches the old data again, and nothing invalidates it afterwards. Register the invalidation behavior *before* the behavior that commits, so it is the outer of the two, or commit inside the handler.
 - Pair memory *or* distributed behaviors with the matching store; do not assume one store’s keys are visible to the other.
 
 ### What happens at runtime
 
 #### Cached read (`IHasCacheKey`)
 
-1. `MemoryCachingBehavior` / `DistributedCachingBehavior` reads `request.CacheKey`.
+1. `MemoryCachingBehavior` / `DistributedCachingBehavior` reads `request.CacheKey`. A key that is not set (`default(CacheKey)`) makes the request uncacheable: a warning is logged and the handler runs.
 2. **Hit** — returns the cached response; the handler is not invoked. Both behaviors store a JSON snapshot tagged with the response type and return a fresh copy on every hit, so callers can mutate what they get.
 3. **Miss** — invokes `next`, then stores the response under the key and the resource's current generation token (optional absolute expiration from options; the memory behavior also sets the entry `Size`). If the token could not be read, the response is returned uncached. A response is stored only if it round-trips through `System.Text.Json` unchanged with the configured `SerializerOptions`; otherwise it is returned uncached and a warning is logged. Responses must therefore be serializable data: public settable properties or constructor parameters, and `TResponse` matching the returned type's shape (collection interfaces such as `IReadOnlyList<T>` are fine).
 4. An entry stored for a different `TResponse` under the same key is a miss and is overwritten. Two queries with different response types that share a key evict each other, so give them distinct keys (for example `customer-summary:42` and `customer-detail:42`) and let the dependency graph invalidate both.

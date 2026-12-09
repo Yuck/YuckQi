@@ -11,8 +11,10 @@ using YuckQi.Domain.ValueObjects.Extensions;
 
 namespace YuckQi.Data.Sql.Dapper.Oracle;
 
-public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Preserve) : ISqlGenerator
+public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Preserve) : ISqlGenerator<TRecord>
 {
+    private const Int32 MaximumInValues = 1000;
+
     private static readonly DbTypeMap DefaultDbTypeMap = new(new Dictionary<Type, DbType>
     {
         { typeof(Boolean), DbType.Int16 },
@@ -38,9 +40,13 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
     private static readonly FilterParameterNames ParameterNames = new();
     private readonly RecordSchema<TRecord> _schema = RecordSchema<TRecord>.Default;
 
+    public AffectedRowsRetrieval AffectedRowsRetrieval => AffectedRowsRetrieval.CommandResult;
+
     public DbTypeMap DbTypeMap => DefaultDbTypeMap;
 
     public GeneratedKeyRetrieval GeneratedKeyRetrieval => GeneratedKeyRetrieval.OutputParameter;
+
+    public Int32? ParameterLimit => null;
 
     public ParameterNaming ParameterNaming => ParameterNaming.Ordinal;
 
@@ -207,15 +213,16 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
     private static String BuildInSql(String column, IReadOnlyList<Object?> values, Int32 index)
     {
         var parameters = values.Select((value, i) => value is not null ? BuildParameterSql(ParameterNames.ForElement(index, i)) : null).OfType<String>().ToArray();
-        var set = parameters.Length != 0 ? String.Join(",", parameters) : "null";
+        var sets = parameters.Length != 0 ? parameters.Chunk(MaximumInValues).Select(t => String.Join(",", t)) : ["null"];
+        var filter = String.Join(" or ", sets.Select(t => $"{column} in ({t})"));
 
         if (values.All(t => t is not (null or "")))
-            return $"({column} in ({set}))";
+            return $"({filter})";
 
         if (parameters.Length == 0)
             return $"({column} is null)";
 
-        return $"({column} in ({set}) or {column} is null)";
+        return $"({filter} or {column} is null)";
     }
 
     private String BuildKeyWhereSql()

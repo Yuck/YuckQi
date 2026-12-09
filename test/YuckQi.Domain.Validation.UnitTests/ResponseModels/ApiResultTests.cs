@@ -1,5 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using NUnit.Framework;
+using YuckQi.Domain.Validation.Extensions;
 using YuckQi.Domain.Validation.JsonConverters;
 using YuckQi.Domain.Validation.ResponseModels;
 
@@ -57,6 +59,37 @@ public class ApiResultTests
         var result = new ApiResult<String>();
 
         Assert.That(result.Content, Is.Null);
+    }
+
+    [Test]
+    public void ApiResult_IsValid_WhenDetailIsEmptyOrNull_IsTrue()
+    {
+        Assert.That(new ApiResult().IsValid, Is.True);
+        Assert.That(new ApiResult { Detail = null! }.IsValid, Is.True);
+    }
+
+    [TestCase(ResultType.Error, false)]
+    [TestCase(ResultType.Unknown, false)]
+    [TestCase(ResultType.Warning, true)]
+    public void ApiResult_IsValid_WhenDetailHasType_MatchesResult(ResultType type, Boolean expected)
+    {
+        var result = new Result([new ResultDetail("message", "code", "property", type)]);
+        var response = new ApiResult { Detail = [new ApiResultDetail { Type = ResultType.Warning }, new ApiResultDetail { Type = type }] };
+
+        Assert.That(response.IsValid, Is.EqualTo(expected));
+        Assert.That(result.IsValid, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void ApiResult_WhenUnmappedMembersAreDisallowed_ReadsSerializedResult()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow }.AddResultJsonConverters();
+        var json = JsonSerializer.Serialize(Result<String>.Failure(new ResultDetail("message", "code")), options);
+
+        var response = JsonSerializer.Deserialize<ApiResult<String>>(json, options);
+
+        Assert.That(response?.IsValid, Is.False);
+        Assert.That(response?.Detail, Has.Count.EqualTo(1));
     }
 
     [Test]

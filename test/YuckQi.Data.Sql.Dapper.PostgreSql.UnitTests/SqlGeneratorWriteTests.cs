@@ -233,6 +233,18 @@ public class SqlGeneratorWriteTests
     }
 
     [Test]
+    public void AffectedRowsRetrieval_IsCommandResult()
+    {
+        Assert.That(new SqlGenerator<OrderRecord>().AffectedRowsRetrieval, Is.EqualTo(AffectedRowsRetrieval.CommandResult));
+    }
+
+    [Test]
+    public void ParameterLimit_IsNull()
+    {
+        Assert.That(new SqlGenerator<OrderRecord>().ParameterLimit, Is.Null);
+    }
+
+    [Test]
     public void GeneratedKeyRetrieval_IsScalar()
     {
         Assert.That(new SqlGenerator<OrderRecord>().GeneratedKeyRetrieval, Is.EqualTo(GeneratedKeyRetrieval.Scalar));

@@ -74,9 +74,9 @@ public class CompletedTransactionTests
         return new Meter { Identifier = Guid.NewGuid(), Name = "Flow" };
     }
 
-    private static ISqlGenerator CreateSqlGenerator()
+    private static ISqlGenerator<Meter> CreateSqlGenerator()
     {
-        var generator = new Mock<ISqlGenerator>();
+        var generator = new Mock<ISqlGenerator<Meter>>();
 
         generator.Setup(t => t.DbTypeMap).Returns(new DbTypeMap(new Dictionary<Type, DbType>()));
         generator.Setup(t => t.GenerateCountQuery(It.IsAny<IReadOnlyCollection<FilterCriteria>>())).Returns("count");

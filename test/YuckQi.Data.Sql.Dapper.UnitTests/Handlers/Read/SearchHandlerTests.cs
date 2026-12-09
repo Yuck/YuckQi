@@ -91,9 +91,9 @@ public class SearchHandlerTests
         });
     }
 
-    private static ISqlGenerator CreateMockSqlGenerator()
+    private static ISqlGenerator<SurLaTableEntity> CreateMockSqlGenerator()
     {
-        var mock = new Mock<ISqlGenerator>();
+        var mock = new Mock<ISqlGenerator<SurLaTableEntity>>();
 
         mock.Setup(t => t.GenerateCountQuery(It.IsAny<IReadOnlyCollection<FilterCriteria>>())).Returns("SELECT COUNT(*) FROM SurLaTable");
         mock.Setup(t => t.GenerateGetQuery(It.IsAny<IReadOnlyCollection<FilterCriteria>?>())).Returns("SELECT * FROM SurLaTable WHERE 1=1");

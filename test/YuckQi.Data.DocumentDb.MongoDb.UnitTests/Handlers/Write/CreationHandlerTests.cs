@@ -65,6 +65,20 @@ public class CreationHandlerTests
     }
 
     [Test]
+    public void Create_WithOtherIdentifierType_ThrowsBeforeInserting()
+    {
+        var scope = new Mock<IClientSessionHandle>();
+        var handler = new CreationHandler<WideEntity, Int64, IClientSessionHandle, SurLaTableDocument>(null, new Mock<IMapper>().Object);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<InvalidOperationException>(() => handler.Create(new WideEntity { Identifier = 1 }, scope.Object));
+            Assert.Throws<InvalidOperationException>(() => handler.Create([new WideEntity { Identifier = 1 }], scope.Object));
+            scope.VerifyNoOtherCalls();
+        }
+    }
+
+    [Test]
     public void Create_WithScope_ReturnsEntity()
     {
         var scope = CreateMockScope();
@@ -392,5 +406,12 @@ public class CreationHandlerTests
         public Int32 Id { get; set; }
 
         public String Name { get; set; } = String.Empty;
+    }
+
+    public class WideEntity : IDomainEntity<Int64>, ICreationMoment
+    {
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
+
+        public Int64 Identifier { get; set; }
     }
 }

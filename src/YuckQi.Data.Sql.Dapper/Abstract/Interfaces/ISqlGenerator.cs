@@ -8,9 +8,13 @@ namespace YuckQi.Data.Sql.Dapper.Abstract.Interfaces;
 
 public interface ISqlGenerator
 {
+    AffectedRowsRetrieval AffectedRowsRetrieval { get; }
+
     DbTypeMap DbTypeMap { get; }
 
     GeneratedKeyRetrieval GeneratedKeyRetrieval { get; }
+
+    Int32? ParameterLimit { get; }
 
     ParameterNaming ParameterNaming { get; }
 
@@ -28,3 +32,5 @@ public interface ISqlGenerator
 
     String GenerateUpdateCommand();
 }
+
+public interface ISqlGenerator<TRecord> : ISqlGenerator;

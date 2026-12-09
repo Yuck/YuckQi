@@ -11,7 +11,7 @@ using YuckQi.Domain.ValueObjects.Extensions;
 
 namespace YuckQi.Data.Sql.Dapper.MySql;
 
-public class SqlGenerator<TRecord> : ISqlGenerator
+public class SqlGenerator<TRecord> : ISqlGenerator<TRecord>
 {
     private static readonly DbTypeMap DefaultDbTypeMap = new(new Dictionary<Type, DbType>
     {
@@ -35,9 +35,13 @@ public class SqlGenerator<TRecord> : ISqlGenerator
     private static readonly FilterParameterNames ParameterNames = new();
     private readonly RecordSchema<TRecord> _schema = RecordSchema<TRecord>.Default;
 
+    public AffectedRowsRetrieval AffectedRowsRetrieval => AffectedRowsRetrieval.CommandResult;
+
     public DbTypeMap DbTypeMap => DefaultDbTypeMap;
 
     public GeneratedKeyRetrieval GeneratedKeyRetrieval => GeneratedKeyRetrieval.Scalar;
+
+    public Int32? ParameterLimit => null;
 
     public ParameterNaming ParameterNaming => ParameterNaming.PropertyName;
 
@@ -99,6 +103,10 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         var values = $"values ({parameters});";
         if (key is null)
             return CombineSql(insert, values);
+
+        var keyType = _schema.GetKeyValueType(key);
+        if (Type.GetTypeCode(keyType) is not (>= TypeCode.SByte and <= TypeCode.Decimal))
+            throw new InvalidOperationException($"{typeof(TRecord).Name}.{key.Name} is a generated key of type {keyType.Name}, but MySQL can only return an AUTO_INCREMENT number. Assign the key before creating the entity instead.");
 
         var reset = "do last_insert_id(0);";
         var select = "select nullif(last_insert_id(), 0);";

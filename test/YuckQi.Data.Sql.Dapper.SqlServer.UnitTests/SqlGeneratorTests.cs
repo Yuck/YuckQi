@@ -153,6 +153,59 @@ public class SqlGeneratorTests
     }
 
     [Test]
+    public void GenerateGetQuery_WithInValuesAtParameterLimit_UsesOneParameterPerValue()
+    {
+        var sql = new SqlGenerator<SurLaTableRecord>().GenerateGetQuery([new FilterCriteria("Id", FilterOperation.In, Enumerable.Range(0, 2098).ToArray())]);
+
+        Assert.That(sql, Does.Contain("@p0_2097").And.Not.Contain("openjson"));
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithIntegersOverParameterLimit_UsesOneJsonParameter()
+    {
+        var parameters = new[] { new FilterCriteria("Name", "Bill"), new FilterCriteria("Id", FilterOperation.In, Enumerable.Range(0, 2098).ToArray()) };
+        var sql = new SqlGenerator<SurLaTableRecord>().GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Is.EqualTo("select [Id], [Name] from [SurLaTable] where ([Name] = @p0) and ([Id] in (select [value] from openjson(@p1) with ([value] bigint '$')));"));
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithStringsOverParameterLimitAndNull_UsesOneJsonParameterOrNull()
+    {
+        var parameters = new[] { new FilterCriteria("Name", FilterOperation.In, Enumerable.Range(0, 3000).Select(t => $"{t}").Append(null).ToArray()) };
+        var sql = new SqlGenerator<SurLaTableRecord>().GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Is.EqualTo("select [Id], [Name] from [SurLaTable] where ([Name] in (select [value] from openjson(@p0) with ([value] nvarchar(max) '$')) or [Name] is null);"));
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithGuidsOverParameterLimit_UsesUniqueIdentifiers()
+    {
+        var parameters = new[] { new FilterCriteria("Name", FilterOperation.In, Enumerable.Range(0, 3000).Select(_ => Guid.NewGuid()).ToArray()) };
+
+        Assert.That(new SqlGenerator<SurLaTableRecord>().GenerateGetQuery(parameters), Does.Contain("openjson(@p0) with ([value] uniqueidentifier '$')"));
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithDatesOverParameterLimit_UsesOneParameterPerValue()
+    {
+        var parameters = new[] { new FilterCriteria("Name", FilterOperation.In, Enumerable.Range(0, 3000).Select(t => DateTime.UnixEpoch.AddDays(t)).ToArray()) };
+
+        Assert.That(new SqlGenerator<SurLaTableRecord>().GenerateGetQuery(parameters), Does.Contain("@p0_2999").And.Not.Contain("openjson"));
+    }
+
+    [Test]
+    public void GenerateCountQuery_OverParameterLimit_MatchesBoundParameters()
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>();
+        var parameters = new[] { new FilterCriteria("Id", FilterOperation.In, Enumerable.Range(0, 3000).ToArray()), new FilterCriteria("Name", "Bill") };
+        var bound = parameters.ToDynamicParameters(generator.DbTypeMap, generator.ParameterLimit).ParameterNames;
+        var referenced = Regex.Matches(generator.GenerateCountQuery(parameters), @"@(\w+)").Select(t => t.Groups[1].Value);
+
+        Assert.That(referenced, Is.EquivalentTo(bound));
+    }
+
+    [Test]
     public void GenerateGetQuery_WithInOperation_AndEmptySet_IsValid()
     {
         var generator = new SqlGenerator<SurLaTableRecord>();

@@ -30,10 +30,14 @@ ODP.NET doesn't bind every `DbType` the other providers use, and Oracle before 2
 
 - **`Boolean`** &ndash; bound as `DbType.Int16` with `1` / `0`, for the usual `NUMBER(1)` column. On a 23ai `BOOLEAN` column, pass `new SqlGenerator<Customer>().DbTypeMap.With(typeof(Boolean), DbType.Boolean)`.
 - **`Guid`** &ndash; bound as `DbType.Binary` with `Guid.ToByteArray()`, for a `RAW(16)` column. ODP.NET binds `DbType.Guid` as a `BLOB`, which can't be compared with `RAW(16)`. `ToByteArray()` uses .NET's byte order, so a `RAW(16)` written in a different byte order, such as by `HEXTORAW` of the GUID's text form, won't match.
-- **`DateTime`** &ndash; bound as `DbType.DateTime` (`TIMESTAMP`). ODP.NET doesn't list `DbType.DateTime2`.
+- **`DateTime`** &ndash; bound as `DbType.DateTime` (`TIMESTAMP`). ODP.NET doesn't list `DbType.DateTime2`. Comparing a `DATE` column with a `TIMESTAMP` makes Oracle convert the column, which stops it using an index on it. If your filtered columns are `DATE`, pass `new SqlGenerator<Customer>().DbTypeMap.With(typeof(DateTime), DbType.Date)`; values are then bound to the whole second, which is all a `DATE` column holds.
 - **`DateOnly`** &ndash; bound as `DbType.Date` with a `DateTime` at midnight.
 - **`TimeOnly`** &ndash; not mapped, because Oracle has no time-of-day type and ODP.NET binds `DbType.Time` as a `TIMESTAMP`. Dapper passes `TimeOnly` parameters to ODP.NET as they are and doesn't call a `SqlMapper.TypeHandler<TimeOnly>` for them, so give the record a `TimeSpan` property for an `INTERVAL DAY TO SECOND` column, or add an entry with `With`.
 - **`String`** &ndash; bound as `DbType.AnsiString` (`VARCHAR2`). With an `AL32UTF8` database character set, the default since Oracle 12.2, that holds any character. On another character set, pass `new SqlGenerator<Customer>().DbTypeMap.With(typeof(String), DbType.String)` to bind `NVARCHAR2`.
+
+## `In` Filters
+
+Oracle accepts at most 1000 values in an `in` list, so an `In` filter with more is written as several lists joined with `or`.
 
 ## Empty Strings
 
@@ -41,6 +45,7 @@ Oracle stores `''` as `NULL`, so a property saved as `""` is read back as `null`
 
 Upgrading to 10.6.0:
 
+- `In` filters with more than 1000 values no longer fail with `ORA-01795`.
 - `DbTypes` is removed. Use the generator's `DbTypeMap` (`new SqlGenerator<Customer>().DbTypeMap`) instead of `DbTypes.Default`; it holds the same entries, and every generator returns the same map.
 - `SByte`, `UInt16`, `UInt32` and `UInt64` values are bound as `DbType.Int16`, `Int32`, `Int64` and `Decimal`. ODP.NET doesn't accept the originals.
 - Ascending sorts now put `NULL` values first and descending sorts put them last, as the other providers do, with `nulls first` / `nulls last` on properties that can be `null`, which includes every `String` that isn't a key or `[Required]`, because Oracle stores an empty string as `NULL`. Oracle's default is the opposite.

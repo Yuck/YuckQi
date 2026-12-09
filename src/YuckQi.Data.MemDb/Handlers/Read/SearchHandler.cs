@@ -12,6 +12,8 @@ namespace YuckQi.Data.MemDb.Handlers.Read;
 
 public class SearchHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDictionary<TIdentifier, TDomainEntity> entities, StringComparison containsComparison) : SearchHandlerBase<TDomainEntity, TIdentifier, TScope?> where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier>
 {
+    private static readonly IComparer<TIdentifier?> IdentifierComparer = GetIdentifierComparer();
+
     private readonly StringComparison _containsComparison = Enum.IsDefined(containsComparison) ? containsComparison : throw new ArgumentOutOfRangeException(nameof(containsComparison));
 
     private readonly ObjectCopier _copier = new();
@@ -40,7 +42,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDiction
     protected override IReadOnlyCollection<TDomainEntity> DoSearch(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope)
     {
         var filter = new CompiledFilter<TDomainEntity>(parameters, _containsComparison);
-        var filtered = _entities.Values.Where(filter.Predicate);
+        var filtered = _entities.Values.Where(filter.Predicate).OrderBy(t => t.Identifier, IdentifierComparer);
         var sorted = filtered.AsQueryable().OrderBy(sort);
         var paged = sorted.Skip(page.GetOffset()).Take(page.PageSize);
 
@@ -54,6 +56,18 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDiction
         cancellationToken.ThrowIfCancellationRequested();
 
         return Task.FromResult(DoSearch(parameters, page, sort, scope));
+    }
+
+    private static IComparer<TIdentifier?> GetIdentifierComparer()
+    {
+        if (StringComparer.Ordinal is IComparer<TIdentifier?> ordinal)
+            return ordinal;
+
+        var type = typeof(TIdentifier);
+        if (typeof(IComparable).IsAssignableFrom(type) || typeof(IComparable<TIdentifier>).IsAssignableFrom(type))
+            return Comparer<TIdentifier?>.Default;
+
+        return Comparer<TIdentifier?>.Create((t, u) => String.CompareOrdinal(t?.ToString(), u?.ToString()));
     }
 
     private CompiledFilter<TDomainEntity> TakePendingFilter(IReadOnlyCollection<FilterCriteria> parameters)

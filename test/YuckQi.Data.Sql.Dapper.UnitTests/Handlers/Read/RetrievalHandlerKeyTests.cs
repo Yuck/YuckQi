@@ -145,7 +145,7 @@ public class RetrievalHandlerKeyTests
 
     private static RetrievalHandler<Order, OrderKey, IDbTransaction, OrderRecord> CreateHandler(Func<OrderKey, Object?>? identifierConverter = null)
     {
-        var generator = new Mock<ISqlGenerator>();
+        var generator = new Mock<ISqlGenerator<OrderRecord>>();
 
         generator.Setup(t => t.GenerateGetByKeyQuery()).Returns(GetByKeyQuery);
         generator.Setup(t => t.ParameterNaming).Returns(ParameterNaming.PropertyName);

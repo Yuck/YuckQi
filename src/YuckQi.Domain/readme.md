@@ -93,7 +93,7 @@ public record Order : DomainEntityBase<Int32>, ICreatedBy<String>, IRevisedBy<St
 }
 ```
 
-The creation and revision handlers in [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) reject an unset `CreationMoment` or `RevisionMoment` unless they are set to assign it themselves; see that readme.
+The creation and revision handlers in [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) reject an unset `CreationMoment` or `RevisionMoment` unless they are set to assign it themselves; see that readme. They do not check `CreatedBy` or `RevisedBy`: only the application knows who is acting, and a value such as `0` can be a real identity. `required` guards against that for value types too, so declare `public required Guid CreatedBy { get; set; }` rather than leaving it to default to `Guid.Empty`, which is saved without an error.
 
 Upgrading to 10.5.0:
 

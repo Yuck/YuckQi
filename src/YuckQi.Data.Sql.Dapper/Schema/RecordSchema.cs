@@ -74,6 +74,13 @@ public sealed class RecordSchema<TRecord>
         return GetColumnName(GetProperty(fieldName));
     }
 
+    public Type GetKeyValueType(PropertyInfo property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+
+        return _converter.GetWrappedType(property.PropertyType);
+    }
+
     public String GetParameterName(PropertyInfo property, ParameterNaming naming)
     {
         ArgumentNullException.ThrowIfNull(property);
@@ -153,11 +160,6 @@ public sealed class RecordSchema<TRecord>
             throw new InvalidOperationException($"{typeof(TRecord).Name} has a composite key ({String.Join(", ", _keys.Select(t => t.Name))}), so its key value must have one public property for each key property; {key.GetType().Name} has none named {property.Name}.");
 
         return source.GetValue(key);
-    }
-
-    internal Type GetKeyValueType(PropertyInfo property)
-    {
-        return _converter.GetWrappedType(property.PropertyType);
     }
 
     internal TIdentifier? ToIdentifier<TIdentifier>(Object? generatedKey)
@@ -268,7 +270,7 @@ public sealed class RecordSchema<TRecord>
 
     private static IEnumerable<Attribute> GetMatchingAttributes(MemberInfo member, Type preferred)
     {
-        return member.GetCustomAttributes(true).OfType<Attribute>().Where(t => t.GetType().Name == preferred.Name);
+        return Attribute.GetCustomAttributes(member, true).Where(t => t.GetType().Name == preferred.Name);
     }
 
     private static Boolean HasAutoPropertyBackingField(PropertyInfo property)

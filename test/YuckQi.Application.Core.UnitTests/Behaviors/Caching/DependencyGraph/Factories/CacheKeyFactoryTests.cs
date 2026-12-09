@@ -223,6 +223,15 @@ public class CacheKeyFactoryTests
         Assert.That(() => (CacheKey) "", Throws.TypeOf<ArgumentException>());
     }
 
+    [Test]
+    public void CacheKey_WhenDefault_ConvertsToEmptyString()
+    {
+        var key = default(CacheKey);
+
+        Assert.That((String) key, Is.Empty);
+        Assert.That(key.ToString(), Is.Empty);
+    }
+
     private static CacheKeyParts ParseSuccessfully(String key)
     {
         if (CacheKeyFactory.TryParse(key, out var parts))

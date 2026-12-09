@@ -154,6 +154,35 @@ public class SqlGeneratorTests
     }
 
     [Test]
+    public void GenerateGetQuery_WithThousandInValues_UsesOneList()
+    {
+        var sql = new SqlGenerator<SurLaTableRecord>().GenerateGetQuery([new FilterCriteria("Id", FilterOperation.In, Enumerable.Range(0, 1000).ToArray())]);
+
+        Assert.That(sql.Split("\"Id\" in (").Length - 1, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithMoreThanThousandInValues_SplitsList()
+    {
+        var sql = new SqlGenerator<SurLaTableRecord>().GenerateGetQuery([new FilterCriteria("Id", FilterOperation.In, Enumerable.Range(0, 2001).ToArray())]);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(sql, Does.Contain("where (\"Id\" in (:p0_0,"));
+            Assert.That(sql, Does.Contain(":p0_999) or \"Id\" in (:p0_1000,"));
+            Assert.That(sql, Does.EndWith(":p0_1999) or \"Id\" in (:p0_2000))"));
+        }
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithMoreThanThousandInValuesAndNull_SplitsListAndMatchesNull()
+    {
+        var sql = new SqlGenerator<SurLaTableRecord>().GenerateGetQuery([new FilterCriteria("Name", FilterOperation.In, Enumerable.Range(0, 1001).Select(t => $"{t}").Append(null).ToArray())]);
+
+        Assert.That(sql, Does.EndWith(":p0_999) or \"Name\" in (:p0_1000) or \"Name\" is null)"));
+    }
+
+    [Test]
     public void GenerateGetQuery_WithInOperation_AndEmptySet_IsValid()
     {
         var generator = new SqlGenerator<SurLaTableRecord>();

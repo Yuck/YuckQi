@@ -2,7 +2,7 @@ namespace YuckQi.Application.Core.Behaviors.Caching;
 
 public readonly record struct CacheKey
 {
-    private readonly String _value;
+    private readonly String? _value;
 
     public CacheKey(String value)
     {
@@ -13,7 +13,7 @@ public readonly record struct CacheKey
 
     public static implicit operator String(CacheKey key)
     {
-        return key._value;
+        return key.ToString();
     }
 
     public static implicit operator CacheKey(String value)
@@ -23,6 +23,6 @@ public readonly record struct CacheKey
 
     public override String ToString()
     {
-        return _value;
+        return _value ?? String.Empty;
     }
 }

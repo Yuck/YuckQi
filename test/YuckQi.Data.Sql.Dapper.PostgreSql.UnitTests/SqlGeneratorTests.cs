@@ -131,7 +131,21 @@ public class SqlGeneratorTests
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.Contains, "Guy") };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" ilike @p0 escape '\\');"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (cast(\"Name\" as text) ilike @p0 escape '\\');"));
+    }
+
+    [Test]
+    public void Constructor_WithPropertyNameAtNameLimit_Succeeds()
+    {
+        Assert.DoesNotThrow(() => _ = new SqlGenerator<LongestNameRecord>());
+    }
+
+    [Test]
+    public void Constructor_WithPropertyNameOverNameLimit_ThrowsInvalidOperationException()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(() => _ = new SqlGenerator<TooLongNameRecord>());
+
+        Assert.That(exception?.Message, Does.Contain(nameof(TooLongNameRecord.ThisPropertyNameHasSixtyFourBytesWhichIsOneMoreThanTheLimitAllow)));
     }
 
     [Test]
@@ -595,5 +609,19 @@ public class SqlGeneratorTests
         public String Code { get; set; } = String.Empty;
 
         public Int32 Id { get; set; }
+    }
+
+    public class LongestNameRecord
+    {
+        public Int32 Id { get; set; }
+
+        public String ThisPropertyNameHasSixtyFourBytesWhichIsOneMoreThanTheLimitAllo { get; set; } = String.Empty;
+    }
+
+    public class TooLongNameRecord
+    {
+        public Int32 Id { get; set; }
+
+        public String ThisPropertyNameHasSixtyFourBytesWhichIsOneMoreThanTheLimitAllow { get; set; } = String.Empty;
     }
 }

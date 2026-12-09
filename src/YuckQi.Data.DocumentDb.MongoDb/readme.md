@@ -12,12 +12,20 @@ Provides concrete handler implementations that operate over an `IClientSessionHa
 - **`RetrievalHandler`** &ndash; retrieves documents by identifier or filter criteria
 - **`SearchHandler`** &ndash; paginated document search
 - **`UnitOfWork`** &ndash; unit of work backed by `IClientSessionHandle`; see [Sessions and transactions](#sessions-and-transactions)
-- **`DatabaseAttribute`** / **`CollectionAttribute`** &ndash; attributes for specifying database and collection names on document types. A `databaseName` passed to a handler's constructor takes precedence over `[Database]`, so one document type can use a database per environment or tenant, such as `new RetrievalHandler<Customer, ObjectId, IClientSessionHandle>(new MongoUrl(connectionString).DatabaseName)`; without either, the handler throws `InvalidOperationException`
+- **`DatabaseAttribute`** / **`CollectionAttribute`** &ndash; attributes for specifying database and collection names on document types. A `databaseName` passed to a handler's constructor takes precedence over `[Database]`, so one document type can use a database per environment or tenant, such as `new RetrievalHandler<Customer, ObjectId, IClientSessionHandle>(new MongoUrl(connectionString).DatabaseName)`; without either, the handler throws `InvalidOperationException`. A type without `[Collection]` uses the collection named after it (`Customer`), without its namespace, so give two types with the same name their own `[Collection]`. A generic type must have `[Collection]`, or be derived from by a type that isn't generic
 - **`DocumentModelExtensions`** / **`FilterCriteriaExtensions`** &ndash; helpers for collection resolution and filter translation; see [Filtering](#filtering)
 
 All handlers provide overloads with an explicit `TDocument` type parameter for domain-to-document mapping.
 
-The identifier is the member the driver maps to `_id`: one marked `[BsonId]`, one named `Id`, `id` or `_id`, or one set with `BsonClassMap.MapIdMember`. A document type without one throws `InvalidOperationException`.
+The identifier is the member the driver maps to `_id`: one marked `[BsonId]`, one named `Id`, `id` or `_id`, or one set with `BsonClassMap.MapIdMember`. A document type without one throws `InvalidOperationException`, and so does one whose identifier member isn't of type `TIdentifier`, such as an `ObjectId` member for a `String` identifier, when a handler creates, revises, deletes or gets by identifier; nothing is sent to the server. Map it to a member of the identifier's type, such as a `String` with `[BsonRepresentation(BsonType.ObjectId)]`.
+
+`Guid` identifiers and properties need a serializer registered once at startup, because version 3 of the driver doesn't choose a representation and throws "GuidSerializer cannot serialize a Guid when GuidRepresentation is Unspecified":
+
+```csharp
+BsonSerializer.RegisterSerializer(new GuidSerializer(GuidRepresentation.Standard));
+```
+
+Use `GuidRepresentation.CSharpLegacy` instead for data written by an older driver's default.
 
 `Create` whose inserted document has an unset `_id` (`null`, or `0` / `Guid.Empty` for value types unless `CreationOptions` is created with `allowDefaultIdentifier: true`) deletes that document in the same session before throwing `CreationException`. A batch `Create` inserts every document with one `InsertMany` and then sets each entity's `Identifier` from its document, so identifiers the driver generates or the mapper assigns reach the entities; when any document's `_id` is unset, every document of the batch is deleted again in the same session and `CreationException` is thrown. When the insert itself fails partway, such as on a duplicate key, the driver's `MongoBulkWriteException` is thrown; outside a transaction the documents before the failure stay stored, and their entities get their `Identifier` first.
 
@@ -55,6 +63,8 @@ An exception with the `UnknownTransactionCommitResult` label comes from the comm
 
 Upgrading to 10.6.0:
 
+- A generic document type without `[Collection]` throws `InvalidOperationException`. `Page<Order>` and `Page<Customer>` used to share the collection ``Page`1``; to keep using it, apply ``[Collection("Page`1")]``.
+- `Create` and `Get` throw `InvalidOperationException` when the document's identifier member isn't of type `TIdentifier`, as `Revise` and `Delete` do. `Create` used to throw after inserting the document, and `Get` returned `null` or, for similar types such as `Int32` and `Int64`, worked.
 - Every handler takes an optional `databaseName` as its last constructor argument. It takes precedence over `[Database]`, which is no longer required when it is given.
 - A single `Revise` or `Delete` with an unacknowledged write concern now succeeds. It used to send the write and then throw `NotSupportedException`.
 - When a batch `Create` fails partway outside a transaction, the entities whose documents were inserted get their `Identifier` before the exception is rethrown.

@@ -1,5 +1,6 @@
 using System.Data;
 using System.Reflection;
+using System.Text;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Sorting;
 using YuckQi.Data.Sql.Dapper.Abstract.Interfaces;
@@ -11,8 +12,10 @@ using YuckQi.Domain.ValueObjects.Extensions;
 
 namespace YuckQi.Data.Sql.Dapper.PostgreSql;
 
-public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Preserve) : ISqlGenerator
+public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Preserve) : ISqlGenerator<TRecord>
 {
+    private const Int32 MaximumNameBytes = 63;
+
     private static readonly DbTypeMap DefaultDbTypeMap = new(new Dictionary<Type, DbType>
     {
         { typeof(Boolean), DbType.Boolean },
@@ -37,11 +40,15 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
     });
 
     private static readonly FilterParameterNames ParameterNames = new();
-    private readonly RecordSchema<TRecord> _schema = RecordSchema<TRecord>.Default;
+    private readonly RecordSchema<TRecord> _schema = GetSchema();
+
+    public AffectedRowsRetrieval AffectedRowsRetrieval => AffectedRowsRetrieval.CommandResult;
 
     public DbTypeMap DbTypeMap => DefaultDbTypeMap;
 
     public GeneratedKeyRetrieval GeneratedKeyRetrieval => GeneratedKeyRetrieval.Scalar;
+
+    public Int32? ParameterLimit => null;
 
     public ParameterNaming ParameterNaming => ParameterNaming.PropertyName;
 
@@ -190,7 +197,7 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
         var parameter = criteria.Value is not null ? BuildParameterSql(ParameterNames.ForCriterion(index)) : "null";
 
         if (criteria.Operation == FilterOperation.Contains)
-            return $"({column} {comparison} {parameter} escape '\\')";
+            return $"(cast({column} as text) {comparison} {parameter} escape '\\')";
 
         return $"({column} {comparison} {parameter})";
     }
@@ -279,6 +286,16 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
     private static String FoldToLower(String identifier)
     {
         return String.Concat(identifier.Select(t => Char.IsAsciiLetterUpper(t) ? Char.ToLowerInvariant(t) : t));
+    }
+
+    private static RecordSchema<TRecord> GetSchema()
+    {
+        var schema = RecordSchema<TRecord>.Default;
+        var property = schema.SelectableProperties.FirstOrDefault(t => Encoding.UTF8.GetByteCount(t.Name) > MaximumNameBytes);
+        if (property is not null)
+            throw new InvalidOperationException($"The name of {typeof(TRecord).Name}.{property.Name} is longer than the {MaximumNameBytes} bytes PostgreSQL keeps of a column name, so its value cannot be read back.");
+
+        return schema;
     }
 
     private static String Quote(String identifier)

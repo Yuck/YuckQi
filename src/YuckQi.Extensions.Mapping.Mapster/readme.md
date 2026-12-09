@@ -8,6 +8,8 @@ An `IMapper` implementation backed by the [Mapster](https://www.nuget.org/packag
 
 The non-generic overloads check their type arguments before mapping. A source that is not an instance of `sourceType`, or a destination that is not an instance of `destinationType`, throws an `ArgumentException` naming the parameter and both types. Derived types, interface implementations and boxed values for a `Nullable<T>` type pass the check. `MapOrNull` with a null source maps nothing, so it does not check the type arguments.
 
+Mapping into an existing destination updates it, except when its type is a record or otherwise immutable: Mapster then returns a new instance and leaves the destination unchanged. Always use the result. `Map<TSource, TDestination>` maps by `TSource` even when the source is of a derived type, while `Map<TDestination>` maps by the type of the source object.
+
 ### Mappings that use dependency injection
 
 `new DefaultMapper(configuration)` uses a plain Mapster `Mapper`, so a mapping that calls `MapContext.Current.GetService<T>()` fails. For those mappings, register Mapster's `ServiceMapper` from [Mapster.DependencyInjection](https://www.nuget.org/packages/Mapster.DependencyInjection) and wrap it:
@@ -21,6 +23,7 @@ services.AddScoped<IMapper>(t => DefaultMapper.FromMapper(t.GetRequiredService<M
 Upgrading to 10.6.0:
 
 - `DefaultMapper.FromMapper` is new.
+- `Map(source, destinationType)` and `MapOrNull(source, destinationType)` are new. `mapper.Map(source, typeof(Order))` used to treat the `Type` object as the destination and throw a Mapster `CompileException`.
 
 Upgrading to 10.5.0:
 

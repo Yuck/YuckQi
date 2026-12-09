@@ -66,6 +66,13 @@ public class DefaultMapper : YuckQiIMapper
         return result;
     }
 
+    public Object Map<TSource>(TSource source, Type destinationType)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        return Map(source, source.GetType(), destinationType);
+    }
+
     public TDestination Map<TSource, TDestination>(TSource source, TDestination destination)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -113,6 +120,14 @@ public class DefaultMapper : YuckQiIMapper
             return null;
 
         return Map<TDestination>(source);
+    }
+
+    public Object? MapOrNull<TSource>(TSource? source, Type destinationType)
+    {
+        if (source is null)
+            return null;
+
+        return Map(source, destinationType);
     }
 
     public TDestination MapOrNull<TSource, TDestination>(TSource? source, TDestination destination) where TSource : class where TDestination : class

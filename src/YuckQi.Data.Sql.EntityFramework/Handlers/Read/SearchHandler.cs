@@ -3,6 +3,7 @@ using YuckQi.Data.Filtering;
 using YuckQi.Data.Handlers.Read.Abstract;
 using YuckQi.Data.Sorting;
 using YuckQi.Data.Sql.EntityFramework.Filtering.Extensions;
+using YuckQi.Data.Sql.EntityFramework.Internal.Extensions;
 using YuckQi.Domain.Entities.Abstract.Interfaces;
 using YuckQi.Domain.ValueObjects.Abstract.Interfaces;
 using YuckQi.Domain.ValueObjects.Extensions;
@@ -41,7 +42,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapper?
         var predicate = parameters.ToPredicate<TRecord>(scope.Model);
         var query = OrderBy(scope.Set<TRecord>().AsQueryable().Where(predicate), sort, scope);
         var records = query.Skip(page.GetOffset()).Take(page.PageSize).ToList();
-        var entities = MapToEntityCollection(records);
+        var entities = MapToEntityCollection(scope.ExceptDeleted(records));
 
         return entities;
     }
@@ -53,7 +54,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapper?
         var predicate = parameters.ToPredicate<TRecord>(scope.Model);
         var query = OrderBy(scope.Set<TRecord>().AsQueryable().Where(predicate), sort, scope);
         var records = await query.Skip(page.GetOffset()).Take(page.PageSize).ToListAsync(cancellationToken);
-        var entities = MapToEntityCollection(records);
+        var entities = MapToEntityCollection(scope.ExceptDeleted(records));
 
         return entities;
     }

@@ -525,6 +525,105 @@ public class PredicateFilterExtensionTests
         Urgent = 2
     }
 
+    [TestCase('A')]
+    [TestCase('B')]
+    public void Predicate_WithCharMember_KeepsCharValue(Char grade)
+    {
+        Expression<Func<TestDomainEntity, Boolean>> captured = t => t.Grade == grade;
+        Expression<Func<TestDomainEntity, Boolean>> literal = t => t.Grade >= 'A';
+
+        Assert.That(captured.ToFilterExpressions().Single().Value, Is.TypeOf<Char>().And.EqualTo(grade));
+        Assert.That(literal.ToFilterExpressions().Single().Value, Is.TypeOf<Char>().And.EqualTo('A'));
+    }
+
+    [Test]
+    public void Predicate_WithCharMemberAndOutOfRangeValue_KeepsIntegerValue()
+    {
+        Expression<Func<TestDomainEntity, Boolean>> predicate = t => t.Grade < 70000;
+
+        Assert.That(predicate.ToFilterExpressions().Single().Value, Is.TypeOf<Int32>().And.EqualTo(70000));
+    }
+
+    [Test]
+    public void Predicate_WithNarrowIntegralMembers_HasValuesOfMemberType()
+    {
+        var count = (Int16) 3;
+        var limit = 300;
+        Expression<Func<TestDomainEntity, Boolean>> predicate = t => t.Count == count && t.Flags == 1 && t.Flags < limit;
+
+        var values = predicate.ToFilterExpressions().Select(t => t.Value).ToList();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(values[0], Is.TypeOf<Int16>().And.EqualTo(3));
+            Assert.That(values[1], Is.TypeOf<Byte>().And.EqualTo(1));
+            Assert.That(values[2], Is.TypeOf<Int32>().And.EqualTo(300));
+        }
+    }
+
+    [Test]
+    public void Predicate_WithIntegerContainsOnCharAndNarrowMembers_HasValuesOfMemberType()
+    {
+        var values = new List<Int32> { 65, 66 };
+
+        AssertIn(t => values.Contains(t.Grade), "Grade", 'A', 'B');
+        AssertIn(t => values.Contains(t.Flags), "Flags", (Byte) 65, (Byte) 66);
+    }
+
+    [Test]
+    public void Predicate_WithBooleanMember_IsEqualToTrue()
+    {
+        Expression<Func<TestDomainEntity, Boolean>> predicate = t => t.IsActive;
+
+        AssertBoolean(predicate, "IsActive", true);
+    }
+
+    [Test]
+    public void Predicate_WithNegatedBooleanMember_IsEqualToFalse()
+    {
+        Expression<Func<TestDomainEntity, Boolean>> predicate = t => ! t.IsActive;
+
+        AssertBoolean(predicate, "IsActive", false);
+    }
+
+    [Test]
+    public void Predicate_WithNestedAndNullableBooleanMembers_IsConvertedToFilterExpressions()
+    {
+        Expression<Func<TestDomainEntity, Boolean>> nested = t => t.Address.IsPrimary;
+        Expression<Func<TestDomainEntity, Boolean>> nullable = t => ! t.IsVerified!.Value;
+        Expression<Func<TestDomainEntity, Boolean>> cast = t => (Boolean) t.IsVerified!;
+
+        AssertBoolean(nested, "Address.IsPrimary", true);
+        AssertBoolean(nullable, "IsVerified", false);
+        AssertBoolean(cast, "IsVerified", true);
+    }
+
+    [Test]
+    public void Predicate_WithBooleanMembersAndComparison_IsConvertedToAll()
+    {
+        Expression<Func<TestDomainEntity, Boolean>> predicate = t => t.IsActive && ! t.Address.IsPrimary && t.Name == "a";
+
+        var criteria = predicate.ToFilterExpressions().ToFilterCriteria<TestDomainEntity, TestDomainEntity>();
+
+        Assert.That(criteria, Is.EqualTo(new[] { new FilterCriteria("IsActive", true), new FilterCriteria("Address.IsPrimary", false), new FilterCriteria("Name", "a") }));
+    }
+
+    [Test]
+    public void Predicate_WithUnsupportedBooleanExpression_ThrowsNotSupportedException()
+    {
+        var flag = true;
+        Expression<Func<TestDomainEntity, Boolean>> captured = t => flag;
+        Expression<Func<TestDomainEntity, Boolean>> hasValue = t => t.Age.HasValue;
+        Expression<Func<TestDomainEntity, Boolean>> negation = t => ! t.Name.Contains("a");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(() => captured.ToFilterExpressions(), Throws.InstanceOf<NotSupportedException>());
+            Assert.That(() => hasValue.ToFilterExpressions(), Throws.InstanceOf<NotSupportedException>());
+            Assert.That(() => negation.ToFilterExpressions(), Throws.InstanceOf<NotSupportedException>());
+        }
+    }
+
     [Test]
     public void Predicate_WithArrayContains_IsConvertedToInFilter()
     {
@@ -671,6 +770,13 @@ public class PredicateFilterExtensionTests
         AssertIn(t => names.Contains(t.Name), "Name", "a", "b");
     }
 
+    private static void AssertBoolean(Expression<Func<TestDomainEntity, Boolean>> predicate, String fieldName, Boolean value)
+    {
+        var criteria = predicate.ToFilterExpressions().ToFilterCriteria<TestDomainEntity, TestDomainEntity>().Single();
+
+        Assert.That(criteria, Is.EqualTo(new FilterCriteria(fieldName, value)));
+    }
+
     private static void AssertIn(Expression<Func<TestDomainEntity, Boolean>> predicate, String fieldName, params Object?[] values)
     {
         var filter = predicate.ToFilterExpressions().ToFilterCriteria<TestDomainEntity, TestDomainEntity>().Single();
@@ -692,6 +798,8 @@ public class PredicateFilterExtensionTests
     private sealed class TestAddress
     {
         public String City { get; set; } = String.Empty;
+
+        public Boolean IsPrimary { get; set; }
     }
 
     private sealed class TestDomainEntity
@@ -700,9 +808,17 @@ public class PredicateFilterExtensionTests
 
         public Int32? Age { get; set; }
 
+        public Int16? Count { get; set; }
+
+        public Byte Flags { get; set; }
+
+        public Char Grade { get; set; }
+
         public Int32 Identifier { get; set; }
 
         public Boolean IsActive { get; set; }
+
+        public Boolean? IsVerified { get; set; }
 
         public TestLevel Level { get; set; }
 

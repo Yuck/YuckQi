@@ -37,10 +37,7 @@ public abstract class SearchHandlerBase<TDomainEntity, TIdentifier, TScope, TDat
         ThrowIfInvalid(sort);
         page.ThrowIfInvalid();
 
-        var entities = DoSearch(parameters, page, sort, scope);
-        var total = DoCount(parameters, scope);
-
-        return new Page<TDomainEntity>(entities, total, page.PageNumber, page.PageSize);
+        return DoSearchPage(parameters, page, sort, scope);
     }
 
     public async Task<IPage<TDomainEntity>> Search(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope, CancellationToken cancellationToken)
@@ -50,10 +47,7 @@ public abstract class SearchHandlerBase<TDomainEntity, TIdentifier, TScope, TDat
         ThrowIfInvalid(sort);
         page.ThrowIfInvalid();
 
-        var entities = await DoSearch(parameters, page, sort, scope, cancellationToken);
-        var total = await DoCount(parameters, scope, cancellationToken);
-
-        return new Page<TDomainEntity>(entities, total, page.PageNumber, page.PageSize);
+        return await DoSearchPage(parameters, page, sort, scope, cancellationToken);
     }
 
     public IPage<TDomainEntity> Search(Object parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope)
@@ -73,4 +67,20 @@ public abstract class SearchHandlerBase<TDomainEntity, TIdentifier, TScope, TDat
     protected abstract IReadOnlyCollection<TDomainEntity> DoSearch(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope);
 
     protected abstract Task<IReadOnlyCollection<TDomainEntity>> DoSearch(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope, CancellationToken cancellationToken);
+
+    protected virtual IPage<TDomainEntity> DoSearchPage(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope)
+    {
+        var entities = DoSearch(parameters, page, sort, scope);
+        var total = DoCount(parameters, scope);
+
+        return new Page<TDomainEntity>(entities, total, page.PageNumber, page.PageSize);
+    }
+
+    protected virtual async Task<IPage<TDomainEntity>> DoSearchPage(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope, CancellationToken cancellationToken)
+    {
+        var entities = await DoSearch(parameters, page, sort, scope, cancellationToken);
+        var total = await DoCount(parameters, scope, cancellationToken);
+
+        return new Page<TDomainEntity>(entities, total, page.PageNumber, page.PageSize);
+    }
 }
