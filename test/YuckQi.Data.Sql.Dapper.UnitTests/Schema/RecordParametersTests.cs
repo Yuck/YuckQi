@@ -261,6 +261,21 @@ public class RecordParametersTests
     }
 
     [Test]
+    public void GetGeneratedKeyProperty_WithRegisteredTypeHandler_IsStillGenerated()
+    {
+        try
+        {
+            SqlMapper.AddTypeHandler(new LedgerKeyHandler());
+
+            Assert.That(RecordSchema<LedgerRecord>.Default.GeneratedKeyProperty?.Name, Is.EqualTo("Id"));
+        }
+        finally
+        {
+            SqlMapper.ResetTypeHandlers();
+        }
+    }
+
+    [Test]
     public void ForKey_WithUnwrappableIdentifier_ThrowsDescriptiveInvalidOperationException()
     {
         var exception = Assert.Throws<InvalidOperationException>(() => CreateParameters<OrderRecord>().ForKey(new AmbiguousKey(OrderMapping.OrderId, 2)));
@@ -510,6 +525,61 @@ public class RecordParametersTests
             Assert.That(parameters.ForUpdate(new UnsignedRecord { Total = 5 }).Get<Object>("Total"), Is.TypeOf<Int64>());
             Assert.Throws<OverflowException>(() => parameters.ForUpdate(new UnsignedRecord { Total = UInt64.MaxValue }));
         }
+    }
+
+    [Test]
+    public void ForUpdate_WithMapThatConvertsOffsets_BindsUtc()
+    {
+        var map = new DbTypeMap(new Dictionary<Type, DbType>()) { ConvertsOffsetsToUtc = true };
+        var moment = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.FromHours(2));
+        var parameters = new RecordParameters<MomentRecord>(RecordSchema<MomentRecord>.Default, map).ForUpdate(new MomentRecord { Id = 1, OccurredAt = moment });
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(parameters.Get<DateTimeOffset>("OccurredAt"), Is.EqualTo(moment));
+            Assert.That(parameters.Get<DateTimeOffset>("OccurredAt").Offset, Is.EqualTo(TimeSpan.Zero));
+        }
+    }
+
+    [TestCase(DbType.DateTime2, DbType.DateTime2)]
+    [TestCase(DbType.DateTime, DbType.Object)]
+    public void ForUpdate_WithMappedDateTime_BindsDateTime2Only(DbType mapped, DbType expected)
+    {
+        var map = new Dictionary<Type, DbType> { { typeof(DateTime), mapped } };
+        var bound = Bind(CreateParameters<MomentRecord>(map).ForUpdate(new MomentRecord { Id = 1, RecordedAt = new DateTime(2026, 1, 2) }));
+
+        Assert.That(bound.Parameter("RecordedAt").DbType, Is.EqualTo(expected));
+    }
+
+    public readonly record struct LedgerKey(Int32 Value);
+
+    public class LedgerRecord
+    {
+        public LedgerKey Id { get; set; }
+
+        public String Name { get; set; } = String.Empty;
+    }
+
+    private sealed class LedgerKeyHandler : SqlMapper.TypeHandler<LedgerKey>
+    {
+        public override LedgerKey Parse(Object value)
+        {
+            return new LedgerKey(Convert.ToInt32(value));
+        }
+
+        public override void SetValue(IDbDataParameter parameter, LedgerKey value)
+        {
+            parameter.Value = value.Value;
+        }
+    }
+
+    public class MomentRecord
+    {
+        public Int32 Id { get; set; }
+
+        public DateTimeOffset OccurredAt { get; set; }
+
+        public DateTime RecordedAt { get; set; }
     }
 
     public class NumberedRecord

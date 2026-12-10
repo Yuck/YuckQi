@@ -9,7 +9,7 @@ An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) f
 - **`RevisionHandler`** &ndash; finds the stored record by the mapped record's primary key and copies the mapped values onto it, so only properties that changed are written. See [Revising and deleting](#revising-and-deleting).
 - **`PhysicalDeletionHandler`** &ndash; finds the stored record by the mapped record's primary key and removes it via `DbSet.Remove`
 - **`RetrievalHandler`** &ndash; retrieval by identifier or filter criteria using `DbSet.Find` and LINQ. See [Identifiers and unsaved changes](#identifiers-and-unsaved-changes). `Get` with filter criteria uses `SingleOrDefault` and throws `InvalidOperationException` when more than one record matches
-- **`SearchHandler`** &ndash; paginated search with filtering and sorting via LINQ. A search with no sort criteria orders by the entity's primary key so pages don't repeat or skip rows; keyless entity types page in an undefined order
+- **`SearchHandler`** &ndash; paginated search with filtering and sorting via LINQ. A search orders by its sort criteria and then by the entity's primary key, so pages don't repeat or skip rows; keyless entity types page in an undefined order
 - **Filtering** &ndash; the handlers build `Expression<Func<T, Boolean>>` predicates from `FilterCriteria` for their `IQueryable` queries; `FilterOperation.Contains` maps to `String.Contains` (case sensitivity follows the EF provider/collation); a value that is not a `String` is formatted in the invariant culture. See [Filtering](#filtering).
 
 ## Filtering
@@ -53,6 +53,7 @@ Revising a batch with `Revise(IEnumerable<TDomainEntity>, ...)` loads the untrac
 
 Upgrading to 10.6.0:
 
+- A search with sort criteria also orders by the primary key, so rows with equal sort values no longer repeat or go missing between pages.
 - `Get`, `GetList` and `Search` no longer return an entity that was deleted in the same context and not yet saved.
 - `Get` by identifier accepts identifiers of another type than the key: other numeric types, value objects, and composite identifiers. They used to throw `ArgumentException`. See [Identifiers and unsaved changes](#identifiers-and-unsaved-changes).
 - Range filters on `String` properties work, and on types with no order, such as `Boolean`, throw `ArgumentException`. Both used to throw `InvalidOperationException`.

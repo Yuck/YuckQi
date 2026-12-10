@@ -414,4 +414,41 @@ public class CreationHandlerTests
 
         public Int64 Identifier { get; set; }
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Create_WithIdentifierLeftOutOfDocument_ThrowsCreationExceptionWithoutInserting(Boolean allowDefaultIdentifier)
+    {
+        var collection = new Mock<IMongoCollection<OmittingDocument>>(MockBehavior.Strict);
+        var scope = CreateMockScope(collection);
+        var options = new CreationOptions<Int32>(allowDefaultIdentifier: allowDefaultIdentifier);
+        var handler = new CreationHandler<OmittingDocument, Int32, IClientSessionHandle>(options);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<CreationException<OmittingDocument>>(() => handler.Create(new OmittingDocument(), scope.Object));
+            Assert.Throws<CreationException<OmittingDocument>>(() => handler.Create([new OmittingDocument { Identifier = 1 }, new OmittingDocument()], scope.Object));
+            await Assert.ThrowsAsync<CreationException<OmittingDocument>>(() => handler.Create(new OmittingDocument(), scope.Object, CancellationToken.None));
+            await Assert.ThrowsAsync<CreationException<OmittingDocument>>(() => handler.Create([new OmittingDocument()], scope.Object, CancellationToken.None));
+        }
+    }
+
+    [Test]
+    public void Create_WithIdentifierWrittenOnlyWhenSet_InsertsDocument()
+    {
+        var collection = new Mock<IMongoCollection<OmittingDocument>>();
+        var handler = new CreationHandler<OmittingDocument, Int32, IClientSessionHandle>();
+
+        handler.Create(new OmittingDocument { Identifier = 1 }, CreateMockScope(collection).Object);
+
+        collection.Verify(t => t.InsertOne(It.IsAny<IClientSessionHandle>(), It.IsAny<OmittingDocument>(), It.IsAny<InsertOneOptions>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Database("TestDb")]
+    public class OmittingDocument : IDomainEntity<Int32>, ICreationMoment
+    {
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
+
+        [BsonId] [BsonIgnoreIfDefault] public Int32 Identifier { get; set; }
+    }
 }

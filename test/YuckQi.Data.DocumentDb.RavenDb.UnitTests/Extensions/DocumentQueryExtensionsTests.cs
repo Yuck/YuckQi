@@ -1,5 +1,6 @@
 using System.Globalization;
 using Moq;
+using Newtonsoft.Json;
 using NUnit.Framework;
 using Raven.Client.Documents.Session;
 using YuckQi.Data.DocumentDb.RavenDb.Extensions;
@@ -174,6 +175,53 @@ public class DocumentQueryExtensionsTests
         Assert.Throws<ArgumentOutOfRangeException>(() => query.Object.ApplyFilter(parameters));
     }
 
+    [TestCase("Id", 5, "id() = $p0")]
+    [TestCase("Identifier", 5, "id() = $p0")]
+    [TestCase("Title", "x", "ttl = $p0")]
+    [TestCase("ttl", "x", "ttl = $p0")]
+    [TestCase("Lines[].Sku", "x", "Lines[].Sku = $p0")]
+    [TestCase("Labels.Color", "x", "Labels.Color = $p0")]
+    [TestCase("Anything.Nested", "x", "Anything.Nested = $p0")]
+    public void ApplyFilter_WithKnownField_QueriesStoredName(String name, Object value, String expected)
+    {
+        using var store = new OfflineDocumentStore("Test");
+        using var session = store.OpenAsyncSession();
+
+        var query = session.Advanced.AsyncDocumentQuery<Book>().ApplyFilter([new FilterCriteria(name, value)]);
+
+        Assert.That(query.ToString(), Does.EndWith($"where {expected}"));
+    }
+
+    [Test]
+    public void ApplyFilter_WithIdentifier_ComparesDocumentIds()
+    {
+        using var store = new OfflineDocumentStore("Test");
+        using var session = store.OpenAsyncSession();
+
+        var query = session.Advanced.AsyncDocumentQuery<Book>().ApplyFilter([new FilterCriteria("Identifier", 5), new FilterCriteria("Identifier", FilterOperation.In, new[] { 5, 6 })]);
+        var values = query.GetIndexQuery().QueryParameters.Values;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(values.First(), Is.EqualTo("5"));
+            Assert.That(values.Last(), Is.EqualTo(new[] { "5", "6" }));
+        }
+    }
+
+    [TestCase("Missing")]
+    [TestCase("Lines[].Missing")]
+    [TestCase("Hidden")]
+    [TestCase("")]
+    public void ApplyFilter_WithUnknownField_ThrowsArgumentException(String name)
+    {
+        using var store = new OfflineDocumentStore("Test");
+        using var session = store.OpenAsyncSession();
+
+        var query = session.Advanced.AsyncDocumentQuery<Book>();
+
+        Assert.Throws<ArgumentException>(() => query.ApplyFilter([new FilterCriteria(name, "x")]));
+    }
+
     private static Mock<IAsyncDocumentQuery<Document>> CreateAsyncQuery()
     {
         var query = new Mock<IAsyncDocumentQuery<Document>>(MockBehavior.Strict);
@@ -185,8 +233,32 @@ public class DocumentQueryExtensionsTests
         return query;
     }
 
+    public class Book
+    {
+        public Object? Anything { get; set; }
+
+        [JsonIgnore] public String? Hidden { get; set; }
+
+        public String? Id { get; set; }
+
+        public Dictionary<String, String>? Labels { get; set; }
+
+        public List<BookLine>? Lines { get; set; }
+
+        [JsonProperty("ttl")] public String? Title { get; set; }
+    }
+
+    public class BookLine
+    {
+        public String? Sku { get; set; }
+    }
+
     public class Document
     {
+        public Int32 Code { get; set; }
+
         public String? Name { get; set; }
+
+        public Decimal Price { get; set; }
     }
 }

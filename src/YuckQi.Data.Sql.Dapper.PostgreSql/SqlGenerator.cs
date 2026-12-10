@@ -22,7 +22,6 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
         { typeof(Byte), DbType.Byte },
         { typeof(Byte[]), DbType.Binary },
         { typeof(DateOnly), DbType.Date },
-        { typeof(DateTime), DbType.DateTime2 },
         { typeof(DateTimeOffset), DbType.DateTimeOffset },
         { typeof(Decimal), DbType.Decimal },
         { typeof(Double), DbType.Double },
@@ -37,7 +36,7 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
         { typeof(UInt16), DbType.Int32 },
         { typeof(UInt32), DbType.Int64 },
         { typeof(UInt64), DbType.Int64 }
-    });
+    }) { ConvertsOffsetsToUtc = true };
 
     private static readonly FilterParameterNames ParameterNames = new();
     private readonly RecordSchema<TRecord> _schema = GetSchema();
@@ -199,6 +198,9 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
         if (criteria.Operation == FilterOperation.Contains)
             return $"(cast({column} as text) {comparison} {parameter} escape '\\')";
 
+        if (criteria is { Operation: FilterOperation.NotEqual, Value: not null } && ! _schema.IsRequired(_schema.GetProperty(criteria.FieldName)))
+            return $"({column} {comparison} {parameter} or {column} is null)";
+
         return $"({column} {comparison} {parameter})";
     }
 
@@ -232,17 +234,15 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
         return $"where {filter}";
     }
 
-    private String BuildOrderSql(IEnumerable<SortCriteria> sort)
+    private String BuildOrderSql(IReadOnlyCollection<SortCriteria> sort)
     {
-        var sorting = String.Join(", ", sort.Select(BuildSortSql));
-        if (! String.IsNullOrWhiteSpace(sorting))
-            return $"order by {sorting}";
+        var sorted = sort.Select(t => _schema.GetProperty(t.Expression)).ToHashSet();
+        var keys = _schema.KeyProperties.Where(t => ! sorted.Contains(t)).Select(BuildColumnSql);
+        var columns = String.Join(", ", sort.Select(BuildSortSql).Concat(keys));
+        if (String.IsNullOrWhiteSpace(columns))
+            return String.Empty;
 
-        var keys = String.Join(", ", _schema.KeyProperties.Select(t => QuoteIdentifier(_schema.GetColumnName(t))));
-        if (! String.IsNullOrWhiteSpace(keys))
-            return $"order by {keys}";
-
-        return String.Empty;
+        return $"order by {columns}";
     }
 
     private static String BuildParameterSql(String name)

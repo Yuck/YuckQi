@@ -217,6 +217,53 @@ public class MemoryCacheInvalidationBehaviorTests
         Assert.That(result, Is.SameAs(response));
     }
 
+    [TestCase("order:42", "order:42;customer=7")]
+    [TestCase("order:42;customer=7", "order:42")]
+    [TestCase("order:42;customer=7", "order:42;customer=8")]
+    [TestCase("order:42;customer=7", "order:42;customer=7")]
+    public async Task Handle_WhenIdentifierKeyInvalidated_InvalidatesEveryKeyForIdentifier(String seed, String key)
+    {
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        var behavior = CreateBehavior(cache, CacheDependencyGraph.Empty);
+        var response = new InvalidationPingResponse(1, new HashSet<CacheKey> { seed });
+
+        await CacheAsync(cache, key);
+        await CacheAsync(cache, "order:43;customer=7");
+        await CacheAsync(cache, "order-list:42;customer=7");
+
+        await behavior.Handle(new InvalidationPingRequest(), (t, u) => new ValueTask<InvalidationPingResponse>(response), CancellationToken.None);
+
+        Assert.That(await IsCachedAsync(cache, key), Is.False);
+        Assert.That(await IsCachedAsync(cache, key), Is.True);
+        Assert.That(await IsCachedAsync(cache, "order:43;customer=7"), Is.True);
+        Assert.That(await IsCachedAsync(cache, "order-list:42;customer=7"), Is.True);
+    }
+
+    [Test]
+    public async Task Handle_WhenRequestIsCanceledAfterNext_InvalidatesAllKeys()
+    {
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        var behavior = CreateBehavior(cache, CacheDependencyGraph.Empty);
+        var response = new InvalidationPingResponse(1, new HashSet<CacheKey> { "key1", "key2" });
+        using var source = new CancellationTokenSource();
+
+        await CacheAsync(cache, "key1");
+        await CacheAsync(cache, "key2");
+
+        var result = await behavior.Handle(new InvalidationPingRequest(), (t, u) => Next(), source.Token);
+
+        Assert.That(result, Is.SameAs(response));
+        Assert.That(await IsCachedAsync(cache, "key1"), Is.False);
+        Assert.That(await IsCachedAsync(cache, "key2"), Is.False);
+
+        ValueTask<InvalidationPingResponse> Next()
+        {
+            source.Cancel();
+
+            return new ValueTask<InvalidationPingResponse>(response);
+        }
+    }
+
     private static async Task CacheAsync(IMemoryCache cache, CacheKey key)
     {
         var behavior = CreateCachingBehavior(cache);

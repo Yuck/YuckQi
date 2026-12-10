@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using YuckQi.Data.DocumentDb.MongoDb.Internal;
 using YuckQi.Data.Filtering;
 
 namespace YuckQi.Data.DocumentDb.MongoDb.Filtering.Extensions;
@@ -17,14 +18,11 @@ public static class FilterCriteriaExtensions
 
     public static FilterDefinition<TDocument>? ToFilterDefinition<TDocument>(this IEnumerable<FilterCriteria>? parameters)
     {
-        if (parameters is null)
-            return Builders<TDocument>.Filter.Empty;
-
         var builder = Builders<TDocument>.Filter;
-        var result = new List<FilterDefinition<TDocument>>();
-
-        foreach (var parameter in parameters)
-            result.Add(ToFilterDefinition(builder, parameter));
+        var resolver = new DocumentFieldResolver<TDocument>();
+        var result = parameters?.Select(t => ToFilterDefinition(builder, t, resolver.Resolve(t.FieldName))).ToList();
+        if (result is null || result.Count == 0)
+            return builder.Empty;
 
         return builder.And(result);
     }
@@ -40,32 +38,33 @@ public static class FilterCriteriaExtensions
         return values.Cast<Object?>().ToArray();
     }
 
-    private static FilterDefinition<TDocument> ToContainsDefinition<TDocument>(FilterDefinitionBuilder<TDocument> builder, FilterCriteria parameter)
+    private static FilterDefinition<TDocument> ToContainsDefinition<TDocument>(FilterDefinitionBuilder<TDocument> builder, FilterCriteria parameter, DocumentField member)
     {
         if (parameter.Value is null)
             throw new ArgumentException($"{nameof(parameter.Value)} is required for {nameof(FilterOperation.Contains)}.");
 
         var text = Convert.ToString(parameter.Value, CultureInfo.InvariantCulture) ?? String.Empty;
         var pattern = Regex.Escape(text).Replace(NullCharacter, EscapedNullCharacter, StringComparison.Ordinal);
-        var field = new StringFieldDefinition<TDocument>(parameter.FieldName);
+        var field = new StringFieldDefinition<TDocument>(member.Path);
 
         return builder.Regex(field, new BsonRegularExpression(pattern, CaseInsensitiveOption));
     }
 
-    private static FilterDefinition<TDocument> ToFilterDefinition<TDocument>(FilterDefinitionBuilder<TDocument> builder, FilterCriteria parameter)
+    private static FilterDefinition<TDocument> ToFilterDefinition<TDocument>(FilterDefinitionBuilder<TDocument> builder, FilterCriteria parameter, DocumentField member)
     {
-        var field = new StringFieldDefinition<TDocument, Object?>(parameter.FieldName);
+        var field = new StringFieldDefinition<TDocument, Object?>(member.ComparisonPath);
+        var value = member.ToValue(parameter.Value);
 
         return parameter.Operation switch
         {
-            FilterOperation.Contains => ToContainsDefinition(builder, parameter),
-            FilterOperation.Equal => builder.Eq(field, parameter.Value),
-            FilterOperation.GreaterThan => builder.Gt(field, parameter.Value),
-            FilterOperation.GreaterThanOrEqual => builder.Gte(field, parameter.Value),
-            FilterOperation.In => builder.In(field, GetInValues(parameter)),
-            FilterOperation.LessThan => builder.Lt(field, parameter.Value),
-            FilterOperation.LessThanOrEqual => builder.Lte(field, parameter.Value),
-            FilterOperation.NotEqual => builder.Not(builder.Eq(field, parameter.Value)),
+            FilterOperation.Contains => ToContainsDefinition(builder, parameter, member),
+            FilterOperation.Equal => builder.Eq(field, value),
+            FilterOperation.GreaterThan => builder.Gt(field, value),
+            FilterOperation.GreaterThanOrEqual => builder.Gte(field, value),
+            FilterOperation.In => builder.In(field, GetInValues(parameter).Select(member.ToValue)),
+            FilterOperation.LessThan => builder.Lt(field, value),
+            FilterOperation.LessThanOrEqual => builder.Lte(field, value),
+            FilterOperation.NotEqual => builder.Not(builder.Eq(field, value)),
             _ => throw new ArgumentOutOfRangeException("parameters", parameter.Operation, $"{nameof(FilterOperation)} '{parameter.Operation}' on '{parameter.FieldName}' is not supported.")
         };
     }

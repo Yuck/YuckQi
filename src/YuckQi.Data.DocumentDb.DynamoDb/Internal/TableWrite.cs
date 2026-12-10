@@ -4,7 +4,7 @@ using Amazon.DynamoDBv2.DataModel;
 using Amazon.DynamoDBv2.DocumentModel;
 using Amazon.DynamoDBv2.Model;
 
-namespace YuckQi.Data.DocumentDb.DynamoDb.Handlers.Write;
+namespace YuckQi.Data.DocumentDb.DynamoDb.Internal;
 
 internal sealed class TableWrite<TDocument>
 {

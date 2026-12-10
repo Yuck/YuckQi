@@ -1,6 +1,6 @@
 using YuckQi.Data.Filtering;
 
-namespace YuckQi.Data.DocumentDb.DynamoDb.Handlers.Read;
+namespace YuckQi.Data.DocumentDb.DynamoDb.Internal;
 
 internal sealed class PendingCount(IReadOnlyCollection<FilterCriteria> parameters, Int32 count)
 {

@@ -54,6 +54,16 @@ public static class DocumentModelExtensions
         return field;
     }
 
+    internal static Boolean OmitsIdentifier<TDocument>(this TDocument document)
+    {
+        if (document is null)
+            return false;
+
+        var member = GetIdentifierMemberMap(typeof(TDocument));
+
+        return member.IdGenerator is null && ! member.ShouldSerialize(document, member.Getter(document));
+    }
+
     internal static void ThrowIfIdentifierMismatch<TIdentifier>(this Type type)
     {
         var member = GetIdentifierMemberMap(type);

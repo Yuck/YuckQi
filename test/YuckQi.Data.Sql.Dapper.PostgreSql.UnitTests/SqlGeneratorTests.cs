@@ -41,7 +41,7 @@ public class SqlGeneratorTests
         var sort = new List<SortCriteria> { new("Name", SortOrder.Descending) };
         var sql = generator.GenerateSearchQuery(parameters, page, sort).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" = @p0) order by \"Name\" desc limit 50 offset 50;"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" = @p0) order by \"Name\" desc, \"Id\" limit 50 offset 50;"));
     }
 
     [Test]
@@ -65,13 +65,13 @@ public class SqlGeneratorTests
     }
 
     [Test]
-    public void GenerateGetQuery_WithNotEqualOperation_IsValid()
+    public void GenerateGetQuery_WithNotEqualOperation_IncludesNull()
     {
         var generator = new SqlGenerator<SurLaTableRecord>();
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.NotEqual, "Some Guy") };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" != @p0);"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" != @p0 or \"Name\" is null);"));
     }
 
     [Test]
@@ -254,7 +254,7 @@ public class SqlGeneratorTests
         var sort = new List<SortCriteria> { new("DisplayName", SortOrder.Ascending) };
         var sql = generator.GenerateSearchQuery(parameters, page, sort).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"display_name\" \"DisplayName\" from \"ColumnMapped\" order by \"display_name\" limit 10 offset 0;"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"display_name\" \"DisplayName\" from \"ColumnMapped\" order by \"display_name\", \"Id\" limit 10 offset 0;"));
     }
 
     [Test]
@@ -432,7 +432,7 @@ public class SqlGeneratorTests
     }
 
     [Test]
-    public void GenerateSearchQuery_WithSort_DoesNotAddKeyColumns()
+    public void GenerateSearchQuery_WithSort_AddsOtherKeyColumns()
     {
         var generator = new SqlGenerator<KeyedRecord>();
         var parameters = Array.Empty<FilterCriteria>();
@@ -440,7 +440,7 @@ public class SqlGeneratorTests
         var sort = new List<SortCriteria> { new("Id", SortOrder.Descending) };
         var sql = generator.GenerateSearchQuery(parameters, page, sort).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"TenantId\", \"record_code\" \"Code\", \"Id\" from \"Keyed\" order by \"Id\" desc limit 10 offset 0;"));
+        Assert.That(sql, Is.EqualTo("select \"TenantId\", \"record_code\" \"Code\", \"Id\" from \"Keyed\" order by \"Id\" desc, \"TenantId\", \"record_code\" limit 10 offset 0;"));
     }
 
     [Test]
@@ -623,5 +623,15 @@ public class SqlGeneratorTests
         public Int32 Id { get; set; }
 
         public String ThisPropertyNameHasSixtyFourBytesWhichIsOneMoreThanTheLimitAllow { get; set; } = String.Empty;
+    }
+
+    [Test]
+    public void GenerateCountQuery_WithNotEqualOperationOnKey_ComparesOnly()
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>();
+        var parameters = new[] { new FilterCriteria("Id", FilterOperation.NotEqual, 1) };
+        var sql = generator.GenerateCountQuery(parameters).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Does.Contain("where (\"Id\" != @p0)"));
     }
 }

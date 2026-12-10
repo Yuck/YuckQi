@@ -266,4 +266,49 @@ public class DocumentModelExtensionsTests
 
         public String? Key { get; set; }
     }
+
+    [Test]
+    public void ToDocumentId_WithWrappedIdentifier_UsesWrappedValue()
+    {
+        var value = Guid.NewGuid();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(new BookKey(value).ToDocumentId(), Is.EqualTo(value.ToString()));
+            Assert.That(new ShelfKey(Shelf.Upper).ToDocumentId(), Is.EqualTo("Upper"));
+            Assert.That(new BookDocument { Id = value.ToString() }.GetIdentifier<BookDocument, BookKey>(), Is.EqualTo(new BookKey(value)));
+            Assert.That(new BookDocument { Id = "Upper" }.GetIdentifier<BookDocument, ShelfKey>(), Is.EqualTo(new ShelfKey(Shelf.Upper)));
+        }
+    }
+
+    [Test]
+    public void ToDocumentId_WithIdentifierThatHasNoStringForm_ThrowsInvalidOperationException()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(() => new PairKey(1, 2).ToDocumentId());
+
+        Assert.That(exception?.Message, Does.Contain(nameof(PairKey)));
+    }
+
+    [Test]
+    public void GetIdentifier_WithWrappedIdentifierAndInvalidId_ThrowsInvalidOperationException()
+    {
+        Assert.Throws<InvalidOperationException>(() => new BookDocument { Id = "books/1-A" }.GetIdentifier<BookDocument, BookKey>());
+    }
+
+    public enum Shelf
+    {
+        Lower,
+        Upper
+    }
+
+    public class BookDocument
+    {
+        public String? Id { get; set; }
+    }
+
+    public readonly record struct BookKey(Guid Value);
+
+    public readonly record struct PairKey(Int32 First, Int32 Second);
+
+    public readonly record struct ShelfKey(Shelf Value);
 }

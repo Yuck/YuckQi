@@ -20,4 +20,13 @@ public static class PageExtensions
         if (page.PageNumber - 1 > Int32.MaxValue / page.PageSize)
             throw new ArgumentOutOfRangeException(nameof(page), page, $"Page {page.PageNumber} with a page size of {page.PageSize} starts past the largest supported offset ({Int32.MaxValue}).");
     }
+
+    public static void ThrowIfInvalid(this IPage page, Int32 maximumPageSize)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maximumPageSize, 1);
+
+        page.ThrowIfInvalid();
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(page.PageSize, maximumPageSize);
+    }
 }

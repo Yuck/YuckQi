@@ -208,18 +208,41 @@ public class SearchHandlerTests
     }
 
     [Test]
-    public void Search_WithSortCriteria_DoesNotAddKeyOrdering()
+    public void Search_WithSortCriteria_OrdersTiesByPrimaryKey()
     {
         var recorder = new QueryExpressionRecorder();
-        using var context = CreatePeopleContext("Search_Sort_NoKey", recorder);
+        using var context = CreatePeopleContext("Search_Sort_Key", recorder);
         var handler = new SearchHandler<PersonRecord, Int32, TestDbContext>();
         var page = new Page(1, 10);
         var sort = new[] { new SortCriteria("LastName", SortOrder.Ascending) };
 
-        handler.Search(Array.Empty<FilterCriteria>(), page, sort, context);
+        var result = handler.Search(Array.Empty<FilterCriteria>(), page, sort, context);
         var search = recorder.Expressions.Select(t => t.ToString()).Single(t => t.Contains(".Skip("));
 
-        Assert.That(search, Does.Not.Contain("\"Id\""));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Items.Select(t => t.Id), Is.EqualTo(new[] { 2, 4, 1, 3 }));
+            Assert.That(search, Does.Contain(".ThenBy(").And.Contain("\"Id\""));
+        }
+    }
+
+    [Test]
+    public void Search_WithSortByPrimaryKey_DoesNotAddKeyAgain()
+    {
+        var recorder = new QueryExpressionRecorder();
+        using var context = CreatePeopleContext("Search_Sort_ByKey", recorder);
+        var handler = new SearchHandler<PersonRecord, Int32, TestDbContext>();
+        var page = new Page(1, 10);
+        var sort = new[] { new SortCriteria("id", SortOrder.Descending) };
+
+        var result = handler.Search(Array.Empty<FilterCriteria>(), page, sort, context);
+        var search = recorder.Expressions.Select(t => t.ToString()).Single(t => t.Contains(".Skip("));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Items.Select(t => t.Id), Is.EqualTo(new[] { 4, 3, 2, 1 }));
+            Assert.That(search, Does.Not.Contain(".ThenBy("));
+        }
     }
 
     private static TestDbContext CreatePeopleContext(String name, QueryExpressionRecorder? recorder = null)

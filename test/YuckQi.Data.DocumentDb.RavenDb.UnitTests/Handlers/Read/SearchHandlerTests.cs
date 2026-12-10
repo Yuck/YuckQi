@@ -11,6 +11,7 @@ using YuckQi.Data.Filtering;
 using YuckQi.Data.Sorting;
 using YuckQi.Domain.Entities.Abstract;
 using YuckQi.Domain.ValueObjects;
+using YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces;
 
 namespace YuckQi.Data.DocumentDb.RavenDb.UnitTests.Handlers.Read;
 
@@ -38,6 +39,7 @@ public class SearchHandlerTests
             query.Verify(t => t.ToListAsync(source.Token), Times.Once);
             query.Verify(t => t.WhereRegex("Name", "(?i)ad"), Times.Once);
             query.Verify(t => t.OrderByDescending("Name", OrderingType.String), Times.Once);
+            query.Verify(t => t.OrderBy("id()", OrderingType.String), Times.Once);
             query.Verify(t => t.Skip(5), Times.Once);
             query.Verify(t => t.Take(5), Times.Once);
             query.Verify(t => t.WaitForNonStaleResults(It.IsAny<TimeSpan?>()), Times.Never);
@@ -114,11 +116,72 @@ public class SearchHandlerTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Search(Array.Empty<FilterCriteria>(), new Page(1, 10), [], session.Object, CancellationToken.None));
     }
 
+    [TestCase("Price", OrderingType.Double)]
+    [TestCase("Quantity", OrderingType.Long)]
+    [TestCase("Rank", OrderingType.Long)]
+    [TestCase("Grade", OrderingType.String)]
+    [TestCase("Parts.Count", OrderingType.Long)]
+    [TestCase("Parts[].Weight", OrderingType.Double)]
+    public async Task SearchAsync_SortsByFieldTypeAndThenById(String field, OrderingType expected)
+    {
+        var query = CreateQuery<Gizmo>();
+        var session = CreateSession(query.Object, new DocumentConventions());
+        var handler = new SearchHandler<Gadget, String, IAsyncDocumentSession, Gizmo>(CreateMapper().Object);
+
+        query.Setup(t => t.ToListAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        await handler.Search(Array.Empty<FilterCriteria>(), new Page(1, 10), [new SortCriteria(field, SortOrder.Ascending)], session.Object, CancellationToken.None);
+
+        using (Assert.EnterMultipleScope())
+        {
+            query.Verify(t => t.OrderBy(field, expected), Times.Once);
+            query.Verify(t => t.OrderBy("id()", OrderingType.String), Times.Once);
+        }
+    }
+
+    [TestCase("Id")]
+    [TestCase("Identifier")]
+    public async Task SearchAsync_WhenSortedById_OrdersByItOnce(String field)
+    {
+        var query = CreateQuery<Gizmo>();
+        var session = CreateSession(query.Object, new DocumentConventions());
+        var handler = new SearchHandler<Gadget, String, IAsyncDocumentSession, Gizmo>(CreateMapper().Object);
+
+        query.Setup(t => t.ToListAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        await handler.Search(Array.Empty<FilterCriteria>(), new Page(1, 10), [new SortCriteria(field, SortOrder.Descending)], session.Object, CancellationToken.None);
+
+        using (Assert.EnterMultipleScope())
+        {
+            query.Verify(t => t.OrderByDescending("id()", OrderingType.String), Times.Once);
+            query.Verify(t => t.OrderBy(It.IsAny<String>(), It.IsAny<OrderingType>()), Times.Never);
+        }
+    }
+
+    [Test]
+    public async Task SearchAsync_WithUnknownSortName_ThrowsArgumentException()
+    {
+        var session = CreateSession(CreateQuery<Gadget>().Object, new DocumentConventions());
+        var handler = new SearchHandler<Gadget, String, IAsyncDocumentSession>();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => handler.Search(Array.Empty<FilterCriteria>(), new Page(1, 10), [new SortCriteria("Missing", SortOrder.Ascending)], session.Object, CancellationToken.None));
+    }
+
+    private static Mock<IMapper> CreateMapper()
+    {
+        var mapper = new Mock<IMapper>();
+
+        mapper.Setup(t => t.Map<IReadOnlyCollection<Gadget>>(It.IsAny<Object>())).Returns([]);
+
+        return mapper;
+    }
+
     private static Mock<IAsyncDocumentQuery<TDocument>> CreateQuery<TDocument>(Int64 total = 0)
     {
         var query = new Mock<IAsyncDocumentQuery<TDocument>>(MockBehavior.Strict);
         var statistics = new QueryStatistics { TotalResults = total };
 
+        query.Setup(t => t.OrderBy(It.IsAny<String>(), It.IsAny<OrderingType>())).Returns(query.Object);
         query.Setup(t => t.OrderByDescending(It.IsAny<String>(), It.IsAny<OrderingType>())).Returns(query.Object);
         query.Setup(t => t.Skip(It.IsAny<Int64>())).Returns(query.Object);
         query.Setup(t => t.Statistics(out statistics)).Returns(query.Object);
@@ -151,4 +214,30 @@ public class SearchHandlerTests
 
     [Collection("Contraptions")]
     public record Widget : DomainEntityBase<String>;
+
+    public enum Grade
+    {
+        Plain,
+        Premium
+    }
+
+    public class Gizmo
+    {
+        public Grade Grade { get; set; }
+
+        public String? Id { get; set; }
+
+        public List<GizmoPart>? Parts { get; set; }
+
+        public Decimal Price { get; set; }
+
+        public Int32 Quantity { get; set; }
+
+        public Int64? Rank { get; set; }
+    }
+
+    public class GizmoPart
+    {
+        public Double Weight { get; set; }
+    }
 }

@@ -824,10 +824,27 @@ public class RetrievalHandlerTests
         public String Name { get; set; } = String.Empty;
     }
 
+    public class SurLaTableAddress
+    {
+        public String City { get; set; } = String.Empty;
+    }
+
     public class SurLaTableDocument : IDomainEntity<Int32>
     {
+        public SurLaTableAddress? Address { get; set; }
+
+        public DayOfWeek Day { get; set; }
+
         public Int32 Identifier { get; set; }
 
+        public Boolean IsActive { get; set; }
+
         public String Name { get; set; } = String.Empty;
+
+        public Decimal Price { get; set; }
+
+        public Guid Reference { get; set; }
+
+        public Int32 Score { get; set; }
     }
 }

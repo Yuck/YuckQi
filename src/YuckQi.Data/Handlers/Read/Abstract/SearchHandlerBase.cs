@@ -16,6 +16,8 @@ public abstract class SearchHandlerBase<TDomainEntity, TIdentifier, TScope>(IMap
 
 public abstract class SearchHandlerBase<TDomainEntity, TIdentifier, TScope, TData>(IMapper? mapper = null) : HandlerBase<TDomainEntity, TData>(mapper), ISearchHandler<TDomainEntity, TIdentifier, TScope?> where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier>
 {
+    protected virtual Int32 MaximumPageSize => Int32.MaxValue;
+
     public IPage<TDomainEntity> Search(Expression<Func<TDomainEntity, Boolean>> expression, IPage page, IReadOnlyList<SortCriteria> sort, TScope? scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
@@ -35,7 +37,7 @@ public abstract class SearchHandlerBase<TDomainEntity, TIdentifier, TScope, TDat
         ArgumentNullException.ThrowIfNull(scope);
         ThrowIfInvalid(parameters);
         ThrowIfInvalid(sort);
-        page.ThrowIfInvalid();
+        page.ThrowIfInvalid(MaximumPageSize);
 
         return DoSearchPage(parameters, page, sort, scope);
     }
@@ -45,7 +47,7 @@ public abstract class SearchHandlerBase<TDomainEntity, TIdentifier, TScope, TDat
         ArgumentNullException.ThrowIfNull(scope);
         ThrowIfInvalid(parameters);
         ThrowIfInvalid(sort);
-        page.ThrowIfInvalid();
+        page.ThrowIfInvalid(MaximumPageSize);
 
         return await DoSearchPage(parameters, page, sort, scope, cancellationToken);
     }

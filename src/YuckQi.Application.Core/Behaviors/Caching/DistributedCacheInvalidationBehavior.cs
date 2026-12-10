@@ -26,13 +26,9 @@ public class DistributedCacheInvalidationBehavior<TRequest, TResponse>(IDistribu
 
             try
             {
-                await generation.InvalidateAsync(key, cancellationToken);
+                await generation.InvalidateAsync(key, CancellationToken.None);
 
                 logger.LogInformation("Distributed cache invalidated for '{type}' with key '{key}' ({elapsed:g} elapsed).", type, key, stopwatch.Elapsed);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
             }
             catch (Exception exception)
             {

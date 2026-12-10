@@ -51,17 +51,18 @@ Upgrading to 10.5.0:
 - **`IPage` / `IPage<T>`** &ndash; interfaces for paging metadata (`PageNumber`, `PageSize`, `Items`, `TotalCount`)
 - **`Page` / `Page<T>`** &ndash; record implementations of the paging interfaces
 - **`PageExtensions.GetOffset()`** &ndash; returns the number of items before a page, `(PageNumber - 1) * PageSize`, after checking that the page is valid
-- **`PageExtensions.ThrowIfInvalid()`** &ndash; checks any `IPage`, including your own implementations, against the paging rules
+- **`PageExtensions.ThrowIfInvalid()`** &ndash; checks any `IPage`, including your own implementations, against the paging rules; `ThrowIfInvalid(maximumPageSize)` also rejects a larger page
 
 #### Paging rules
 
-`PageNumber` and `PageSize` must be at least 1, and the page must not start past `Int32.MaxValue` items. `ThrowIfInvalid()` and `GetOffset()` throw `ArgumentOutOfRangeException` for a page that breaks these rules. `Page` itself holds whatever values it is given, so a page built from a query string is checked where it is used: the search handlers in [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) call `ThrowIfInvalid()` on the page before querying. Call it yourself to reject a bad page earlier, for example while binding a request.
+`PageNumber` and `PageSize` must be at least 1, and the page must not start past `Int32.MaxValue` items. `ThrowIfInvalid()` and `GetOffset()` throw `ArgumentOutOfRangeException` for a page that breaks these rules. `Page` itself holds whatever values it is given, so a page built from a query string is checked where it is used: the search handlers in [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) call `ThrowIfInvalid()` on the page before querying. Call it yourself to reject a bad page earlier, for example while binding a request. `PageSize` has no upper limit by default, so a page size taken from a request can load a whole table: limit it with `page.ThrowIfInvalid(100)`, or by overriding `MaximumPageSize` in a search handler.
 
 `Page<T>` throws `ArgumentNullException` for `null` `Items`, both in its constructor and in a `with` expression. Two `Page<T>` instances are equal when their page number, page size, total count and items are equal, with items compared in order using the default equality of `T`. Because order matters, use an ordered collection such as a list or an array for `Items`: two pages that hold the same items in a `HashSet<T>` can enumerate them differently and compare unequal.
 
 Upgrading to 10.6.0:
 
 - `Page<T>` throws `ArgumentNullException` when a `with` expression or object initializer sets `Items` to `null`. It used to store the `null` and throw `NullReferenceException` later.
+- `ThrowIfInvalid(maximumPageSize)` is new. It throws `ArgumentOutOfRangeException` when `PageSize` is larger.
 - `PageGuard` is removed. Call the `ThrowIfInvalid()` extension method in `PageExtensions` instead: `PageGuard.ThrowIfInvalid(page)` becomes `page.ThrowIfInvalid()`. It throws the same exceptions.
 
 Upgrading to 10.5.0:

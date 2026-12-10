@@ -1,39 +1,42 @@
 using System.Collections.ObjectModel;
 using System.Data;
+using System.Diagnostics.CodeAnalysis;
 using Dapper;
 
 namespace YuckQi.Data.Sql.Dapper.Filtering;
 
 public sealed class DbTypeMap(IEnumerable<KeyValuePair<Type, DbType>> dictionary) : ReadOnlyDictionary<Type, DbType>(new Dictionary<Type, DbType>(dictionary))
 {
+    public Boolean ConvertsOffsetsToUtc { get; init; } = dictionary is DbTypeMap { ConvertsOffsetsToUtc: true };
+
     public DbTypeMap With(Type type, DbType dbType)
     {
         ArgumentNullException.ThrowIfNull(type);
 
         var entries = new Dictionary<Type, DbType>(this) { [type] = dbType };
 
-        return new DbTypeMap(entries);
+        return new DbTypeMap(entries) { ConvertsOffsetsToUtc = ConvertsOffsetsToUtc };
     }
 
     internal void Add(DynamicParameters parameters, String name, Object? value)
     {
         if (value is null || ! TryGetValue(value.GetType(), out var dbType))
         {
-            parameters.Add(name, value);
+            parameters.Add(name, ConvertOffset(value));
 
             return;
         }
 
-        parameters.Add(name, ConvertToDbType(value, dbType), dbType);
+        parameters.Add(name, ConvertToDbType(ConvertOffset(value), dbType), dbType);
     }
 
     internal void AddColumn(DynamicParameters parameters, String name, Type propertyType, Object? value)
     {
         var type = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
 
-        if (! TryGetValue(type, out var dbType) || ! RequiresConversion(type, dbType))
+        if (! TryGetValue(type, out var dbType) || ! RequiresDbType(type, dbType))
         {
-            parameters.Add(name, value);
+            parameters.Add(name, ConvertOffset(value));
 
             return;
         }
@@ -46,6 +49,15 @@ public sealed class DbTypeMap(IEnumerable<KeyValuePair<Type, DbType>> dictionary
         var dbType = TryGetValue(valueType, out var mapped) ? mapped : GetDefaultDbType(valueType);
 
         parameters.Add(name, dbType: dbType, direction: ParameterDirection.Output, size: GetOutputSize(dbType));
+    }
+
+    [return: NotNullIfNotNull(nameof(value))]
+    private Object? ConvertOffset(Object? value)
+    {
+        if (ConvertsOffsetsToUtc && value is DateTimeOffset offset)
+            return offset.ToUniversalTime();
+
+        return value;
     }
 
     private static Object ConvertToDbType(Object value, DbType dbType)
@@ -99,12 +111,14 @@ public sealed class DbTypeMap(IEnumerable<KeyValuePair<Type, DbType>> dictionary
         };
     }
 
-    private static Boolean RequiresConversion(Type type, DbType dbType)
+    private static Boolean RequiresDbType(Type type, DbType dbType)
     {
         if (type == typeof(Boolean))
             return dbType is DbType.Byte or DbType.Int16 or DbType.Int32 or DbType.Int64 or DbType.Decimal;
         if (type == typeof(DateOnly))
             return dbType is DbType.Date or DbType.DateTime or DbType.DateTime2;
+        if (type == typeof(DateTime))
+            return dbType is DbType.DateTime2;
         if (type == typeof(Guid))
             return dbType is DbType.Binary;
         if (type == typeof(SByte))

@@ -4,7 +4,7 @@ An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) f
 
 ## Key Types
 
-- **`SqlGenerator<TRecord>`** &ndash; PostgreSQL-specific `ISqlGenerator` implementation using double-quoted identifiers (as written, or folded to lower case with `IdentifierCasing.Fold`), `LIMIT`/`OFFSET` pagination, and `cast(column as text) ILIKE value` with `ESCAPE` for `FilterOperation.Contains` (a case-insensitive substring match, on columns of any type). A search with no sort orders by the record's key columns
+- **`SqlGenerator<TRecord>`** &ndash; PostgreSQL-specific `ISqlGenerator` implementation using double-quoted identifiers (as written, or folded to lower case with `IdentifierCasing.Fold`), `LIMIT`/`OFFSET` pagination, and `cast(column as text) ILIKE value` with `ESCAPE` for `FilterOperation.Contains` (a case-insensitive substring match, on columns of any type). A search orders by its sort and then by the record's key columns
 - **`SqlGenerator.DbTypeMap`** &ndash; the `DbTypeMap` this package's `SqlGenerator` gives the handlers, which use it unless you pass a map; start a custom map from it with `With(type, dbType)`
 - **Handlers** &ndash; use `RetrievalHandler`, `SearchHandler`, `CreationHandler`, `RevisionHandler` and `PhysicalDeletionHandler` from YuckQi.Data.Sql.Dapper with this package's `SqlGenerator`: `new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>())`. They bind values with the generator's `DbTypeMap` unless you pass a map. A generated key is read back with `returning`. See the [YuckQi.Data.Sql.Dapper readme](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper) for which columns they read and write and how identifiers are mapped to keys
 
@@ -22,6 +22,12 @@ Folding doesn't add underscores, so map snake_case columns with `[Column("displa
 
 Folding applies to every statement the generator builds, including get-by-identifier, insert, update and delete, so pass the same generator to every handler for the record.
 
+## Dates and Times
+
+Npgsql chooses a `DateTime` value's type from its `Kind`: `Utc` is sent as `timestamp with time zone`, and `Unspecified` and `Local` as `timestamp without time zone`. Use `Utc` values with `timestamptz` columns and `Unspecified` values with `timestamp` columns.
+
+`DateTimeOffset` values are converted to UTC, because Npgsql rejects any other offset and `timestamptz` doesn't store one. If you pass your own dictionary instead of a map made from the generator's `DbTypeMap`, wrap it in a `DbTypeMap` with `ConvertsOffsetsToUtc = true`.
+
 ## Limits
 
 PostgreSQL accepts at most 65535 parameters in a statement, and each value of an `In` filter is one parameter. A filter with more values throws `NpgsqlException`; split it into several queries.
@@ -30,6 +36,9 @@ PostgreSQL keeps only the first 63 bytes of a name. A record with a longer prope
 
 Upgrading to 10.6.0:
 
+- `DateTimeOffset` values with an offset other than zero are converted to UTC. They used to throw. See [Dates and Times](#dates-and-times).
+- `DateTime` filter and key values are sent as the type their `Kind` calls for, as written columns already were, instead of always as `timestamp without time zone`, which threw for `Utc` values.
+- `NotEqual` filters with a value also return rows where the column is `NULL`, and sorted searches also order by the key columns. See the [YuckQi.Data.Sql.Dapper readme](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper).
 - `Contains` works on columns that aren't text, such as `integer` and `uuid`. It used to fail with "operator does not exist".
 - `SqlGenerator` throws `InvalidOperationException` for a record with a property name over 63 bytes, which used to read back as `null`. See [Limits](#limits).
 - `DbTypes` is removed. Use the generator's `DbTypeMap` (`new SqlGenerator<Customer>().DbTypeMap`) instead of `DbTypes.Default`; it holds the same entries, and every generator returns the same map.

@@ -59,6 +59,28 @@ public class SearchHandlerBaseTests
     }
 
     [Test]
+    public async Task Search_WithPageLargerThanMaximum_ThrowsBeforeSearching()
+    {
+        var handler = new LimitedSearchHandler();
+        var filters = new[] { new FilterCriteria("Name", "ABC") };
+        var page = new Page(1, 101);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => handler.Search(filters, page, CreateSort(), new Object()));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => handler.Search(filters, page, CreateSort(), new Object(), CancellationToken.None));
+        Assert.That(handler.Searched, Is.False);
+    }
+
+    [Test]
+    public void Search_WithPageOfMaximumSize_Searches()
+    {
+        var handler = new LimitedSearchHandler();
+
+        handler.Search(new[] { new FilterCriteria("Name", "ABC") }, new Page(1, 100), CreateSort(), new Object());
+
+        Assert.That(handler.Searched, Is.True);
+    }
+
+    [Test]
     public void Search_WithNullPage_ThrowsArgumentNullException()
     {
         var handler = new StubSearchHandler();
@@ -111,6 +133,11 @@ public class SearchHandlerBaseTests
     private static IReadOnlyList<SortCriteria> CreateSort()
     {
         return new[] { new SortCriteria("Name", SortOrder.Ascending) };
+    }
+
+    private class LimitedSearchHandler : StubSearchHandler
+    {
+        protected override Int32 MaximumPageSize => 100;
     }
 
     public record SurLaTable : DomainEntityBase<Int32>

@@ -1,4 +1,5 @@
 using Amazon.DynamoDBv2.DataModel;
+using YuckQi.Data.DocumentDb.DynamoDb.Internal;
 using YuckQi.Data.Exceptions;
 using YuckQi.Data.Handlers.Write.Abstract;
 using YuckQi.Data.Handlers.Write.Options;

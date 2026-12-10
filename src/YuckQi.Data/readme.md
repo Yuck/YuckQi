@@ -37,12 +37,22 @@ Anything else throws instead of becoming an empty filter: `null` throws `Argumen
 
 `Get` and `GetList` with an empty filter collection throw `ArgumentException`; call `GetList(scope)` to get every entity. `Search` still accepts an empty `FilterCriteria` collection and pages through every entity.
 
+The page size has no upper limit by default. When it comes from a request, limit it in a handler of your own:
+
+```csharp
+public class CustomerSearchHandler(ISqlGenerator<Customer> sqlGenerator) : SearchHandler<Customer, Int32, IDbTransaction>(sqlGenerator)
+{
+    protected override Int32 MaximumPageSize => 100;
+}
+```
+
 `Get` with filter parameters returns the one matching entity, or `null` when none match. Every built-in provider throws `InvalidOperationException` when more than one entity matches; use `GetList` when several can match.
 
 Expression predicates support `&&`, comparisons between a member and a value, a `Boolean` member or its negation (`t => t.IsActive && ! t.IsDeleted`), `String.Contains`, and `Contains` on a collection: `t => ids.Contains(t.Identifier)` becomes an `In` filter. The collection must not depend on the lambda parameter. A set with its own comparer, such as a case-insensitive `HashSet<String>`, throws `NotSupportedException`, because the database compares in its own way.
 
 Upgrading to 10.6.0:
 
+- `SearchHandlerBase` has a new virtual `MaximumPageSize`. Override it to make `Search` throw `ArgumentOutOfRangeException` for a larger page; it defaults to `Int32.MaxValue`.
 - `SearchHandlerBase` has a new virtual `DoSearchPage`, which calls `DoSearch` and `DoCount`. Override it in a custom handler that gets the page and the total together.
 - The four-parameter `ActivationHandler<TDomainEntity, TIdentifier, TScope, TData>` and `LogicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TData>` are removed; `TData` was never used. Use the three-parameter classes, which take the same `IRevisionHandler`.
 - An empty `String` identifier is now unset, so `IdentifierFactory` runs for it and `Create` rejects it unless `allowDefaultIdentifier` is `true`. See the [YuckQi.Domain](https://www.nuget.org/packages/YuckQi.Domain) readme.

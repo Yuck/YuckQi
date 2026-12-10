@@ -63,6 +63,31 @@ public class PageExtensionsTests
         Assert.That(exception.ParamName, Is.EqualTo(paramName));
     }
 
+    [TestCase(1, true)]
+    [TestCase(100, true)]
+    [TestCase(101, false)]
+    [TestCase(Int32.MaxValue, false)]
+    public void ThrowIfInvalid_WithMaximumPageSize_RejectsLargerPages(Int32 pageSize, Boolean isValid)
+    {
+        var page = new Page(1, pageSize);
+
+        if (isValid)
+            Assert.DoesNotThrow(() => page.ThrowIfInvalid(100));
+        else
+            Assert.That(() => page.ThrowIfInvalid(100), Throws.InstanceOf<ArgumentOutOfRangeException>().With.Property(nameof(ArgumentException.ParamName)).EqualTo("page.PageSize"));
+    }
+
+    [Test]
+    public void ThrowIfInvalid_WithMaximumPageSize_ChecksSameRules()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<ArgumentNullException>(() => PageExtensions.ThrowIfInvalid(null!, 100));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new Page(0, 10).ThrowIfInvalid(100));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new Page(1, 10).ThrowIfInvalid(0));
+        }
+    }
+
     [Test]
     public void ThrowIfInvalid_WithNullPage_ThrowsArgumentNullException()
     {

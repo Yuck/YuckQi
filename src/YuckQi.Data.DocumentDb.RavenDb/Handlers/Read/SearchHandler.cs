@@ -1,6 +1,7 @@
 using Raven.Client.Documents.Session;
 using YuckQi.Data.DocumentDb.RavenDb.Extensions;
 using YuckQi.Data.DocumentDb.RavenDb.Handlers.Read.Options;
+using YuckQi.Data.DocumentDb.RavenDb.Internal;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Handlers.Read.Abstract;
 using YuckQi.Data.Sorting;
@@ -73,7 +74,14 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
 
     private IAsyncDocumentQuery<TDocument> CreatePageQuery(IReadOnlyCollection<FilterCriteria> parameters, IPage page, IReadOnlyList<SortCriteria> sort, IAsyncDocumentSession scope)
     {
-        var query = sort.Aggregate(CreateQuery(parameters, scope), (t, u) => u.Order == SortOrder.Ascending ? t.OrderBy(u.Expression) : t.OrderByDescending(u.Expression));
+        var query = CreateQuery(parameters, scope);
+        var resolver = query.GetFieldResolver<TDocument>();
+        var fields = sort.Select(t => (Field: resolver.Resolve(t.Expression), t.Order)).ToList();
+
+        query = fields.Aggregate(query, (t, u) => u.Order == SortOrder.Ascending ? t.OrderBy(u.Field.Name, u.Field.Ordering) : t.OrderByDescending(u.Field.Name, u.Field.Ordering));
+
+        if (! fields.Any(t => t.Field.IsIdentifier))
+            query = query.OrderBy(DocumentField.IdentifierName);
 
         return query.Skip(page.GetOffset()).Take(page.PageSize);
     }

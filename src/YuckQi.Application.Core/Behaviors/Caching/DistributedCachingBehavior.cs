@@ -28,7 +28,7 @@ public class DistributedCachingBehavior<TRequest, TResponse>(IDistributedCache c
 
         try
         {
-            storageKey = await new DistributedCacheGeneration(cache).GetStorageKeyAsync(key, cancellationToken);
+            storageKey = await new DistributedCacheGeneration(cache, settings.CacheDuration).GetStorageKeyAsync(key, cancellationToken);
 
             var cached = storageKey is { IsNew: false } ? await cache.GetAsync(storageKey.Value, cancellationToken) : null;
             if (cached is { Length: > 0 } && serializer.TryDeserialize(cached, out var result))

@@ -1,3 +1,4 @@
+using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
 using Moq;
@@ -190,5 +191,45 @@ public class SearchHandlerTests
         [BsonId] public Int32 Identifier { get; set; }
 
         public String Name { get; set; } = String.Empty;
+    }
+
+    [TestCase(null, SortOrder.Ascending, "{ \"_id\" : 1 }")]
+    [TestCase("Name", SortOrder.Descending, "{ \"Name\" : -1, \"_id\" : 1 }")]
+    [TestCase("Identifier", SortOrder.Descending, "{ \"_id\" : -1 }")]
+    [TestCase("_id", SortOrder.Descending, "{ \"_id\" : -1 }")]
+    public void Search_SortsByIdentifierLast(String? expression, SortOrder order, String expected)
+    {
+        var collection = new Mock<IMongoCollection<SurLaTableDocument>>();
+        var cursor = new Mock<IAsyncCursor<SurLaTableDocument>>();
+        var database = new Mock<IMongoDatabase>();
+        var client = new Mock<IMongoClient>();
+        var scope = new Mock<IClientSessionHandle>();
+        var sort = expression is null ? Array.Empty<SortCriteria>() : [new SortCriteria(expression, order)];
+        var sorts = new List<SortDefinition<SurLaTableDocument>>();
+
+        collection.Setup(t => t.FindSync(scope.Object, It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<FindOptions<SurLaTableDocument, SurLaTableDocument>>(), It.IsAny<CancellationToken>()))
+                  .Callback((IClientSessionHandle _, FilterDefinition<SurLaTableDocument> _, FindOptions<SurLaTableDocument, SurLaTableDocument> options, CancellationToken _) => sorts.Add(options.Sort))
+                  .Returns(cursor.Object);
+        database.Setup(t => t.GetCollection<SurLaTableDocument>(It.IsAny<String>(), It.IsAny<MongoCollectionSettings>())).Returns(collection.Object);
+        client.Setup(t => t.GetDatabase(It.IsAny<String>(), It.IsAny<MongoDatabaseSettings>())).Returns(database.Object);
+        collection.Setup(t => t.CountDocuments(scope.Object, It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<CountOptions>(), It.IsAny<CancellationToken>())).Returns(1);
+        scope.Setup(t => t.Client).Returns(client.Object);
+
+        new SearchHandler<SurLaTableDocument, Int32, IClientSessionHandle>().Search(Array.Empty<FilterCriteria>(), new Page(1, 10), sort, scope.Object);
+
+        var registry = BsonSerializer.SerializerRegistry;
+        var rendered = sorts.Single().Render(new RenderArgs<SurLaTableDocument>(registry.GetSerializer<SurLaTableDocument>(), registry));
+
+        Assert.That(rendered.ToString(), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void Search_WithUnknownSortName_ThrowsArgumentException()
+    {
+        var scope = CreateMockScope([new SurLaTableDocument { Identifier = 1, Name = "ABC" }], 1);
+        var sort = new[] { new SortCriteria("Missing", SortOrder.Ascending) };
+        var handler = new SearchHandler<SurLaTableDocument, Int32, IClientSessionHandle>();
+
+        Assert.Throws<ArgumentException>(() => handler.Search(Array.Empty<FilterCriteria>(), new Page(1, 10), sort, scope.Object));
     }
 }

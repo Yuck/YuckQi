@@ -37,7 +37,7 @@ internal sealed class KeyValueConverter
     {
         var current = Nullable.GetUnderlyingType(type) ?? type;
 
-        for (var depth = 0; depth < MaximumDepth && ! IsScalar(current) && ! SqlMapper.HasTypeHandler(current); depth++)
+        for (var depth = 0; depth < MaximumDepth && ! IsScalar(current); depth++)
         {
             var property = GetWrappedProperty(current);
             if (property is null)

@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using YuckQi.Application.Core.Aspects.Abstract.Interfaces;
 using YuckQi.Domain.Validation.Extensions;
@@ -12,7 +13,7 @@ internal sealed class CachedResponseSerializer<TResponse>
     private const String ValuePropertyName = "value";
 
     private static readonly JsonSerializerOptions DefaultSerializerOptions = new JsonSerializerOptions().AddResultJsonConverters();
-    private static readonly String TypeName = typeof(TResponse).ToString();
+    private static readonly ConditionalWeakTable<JsonSerializerOptions, String> TypeTags = [];
 
     private readonly JsonSerializerOptions _options;
 
@@ -42,7 +43,7 @@ internal sealed class CachedResponseSerializer<TResponse>
             return false;
         if (type.ValueKind != JsonValueKind.String)
             return false;
-        if (! String.Equals(type.GetString(), TypeName, StringComparison.Ordinal))
+        if (! String.Equals(type.GetString(), GetTypeTag(), StringComparison.Ordinal))
             return false;
         if (! root.TryGetProperty(ValuePropertyName, out var value))
             return false;
@@ -78,19 +79,29 @@ internal sealed class CachedResponseSerializer<TResponse>
         return true;
     }
 
+    private static String CreateTypeTag(JsonSerializerOptions options)
+    {
+        return $"{typeof(TResponse)}#{new JsonContract(options).GetFingerprint(typeof(TResponse))}";
+    }
+
+    private String GetTypeTag()
+    {
+        return TypeTags.GetValue(_options, CreateTypeTag);
+    }
+
     private static Boolean IsSameJson(Byte[] expected, Byte[] actual)
     {
         return expected.AsSpan().SequenceEqual(actual);
     }
 
-    private static Byte[] Wrap(Byte[] value)
+    private Byte[] Wrap(Byte[] value)
     {
         var buffer = new ArrayBufferWriter<Byte>();
 
         using (var writer = new Utf8JsonWriter(buffer))
         {
             writer.WriteStartObject();
-            writer.WriteString(TypePropertyName, TypeName);
+            writer.WriteString(TypePropertyName, GetTypeTag());
             writer.WritePropertyName(ValuePropertyName);
             writer.WriteRawValue(value, true);
             writer.WriteEndObject();

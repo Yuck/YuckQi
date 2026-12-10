@@ -8,6 +8,7 @@ public class UnitOfWork : IUnitOfWork<IClientSessionHandle>
     private readonly IMongoClient _client;
     private IClientSessionHandle? _committing;
     private Boolean _disposed;
+    private IClientSessionHandle? _failed;
     private readonly Lock _lock = new ();
     private readonly ClientSessionOptions? _options;
     private IClientSessionHandle? _session;
@@ -25,6 +26,8 @@ public class UnitOfWork : IUnitOfWork<IClientSessionHandle>
                     return _session;
 
                 _session = StartSession();
+                _failed?.Dispose();
+                _failed = null;
 
                 return _session;
             }
@@ -42,15 +45,20 @@ public class UnitOfWork : IUnitOfWork<IClientSessionHandle>
 
     public void Dispose()
     {
+        var failed = default(IClientSessionHandle?);
         var session = default(IClientSessionHandle?);
 
         lock (_lock)
         {
+            failed = _failed;
             session = ReferenceEquals(_session, _committing) ? null : _session;
 
             _disposed = true;
+            _failed = null;
             _session = null;
         }
+
+        failed?.Dispose();
 
         if (session is null)
             return;
@@ -68,41 +76,49 @@ public class UnitOfWork : IUnitOfWork<IClientSessionHandle>
 
     public void SaveChanges()
     {
-        var session = BeginCommit();
+        var session = BeginCommit(out var isRetry);
         if (session is null)
             return;
 
         try
         {
-            if (session.IsInTransaction)
+            if (isRetry || session.IsInTransaction)
                 session.CommitTransaction();
         }
-        finally
+        catch (Exception)
         {
-            EndCommit(session);
+            FailCommit(session);
+
+            throw;
         }
+
+        EndCommit(session);
     }
 
     public async Task SaveChanges(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var session = BeginCommit();
+        var session = BeginCommit(out var isRetry);
         if (session is null)
             return;
 
         try
         {
-            if (session.IsInTransaction)
+            if (isRetry || session.IsInTransaction)
                 await session.CommitTransactionAsync(cancellationToken);
         }
-        finally
+        catch (Exception)
         {
-            EndCommit(session);
+            FailCommit(session);
+
+            throw;
         }
+
+        EndCommit(session);
     }
 
-    private IClientSessionHandle? BeginCommit()
+    private IClientSessionHandle? BeginCommit(out Boolean isRetry)
     {
         lock (_lock)
         {
@@ -111,9 +127,12 @@ public class UnitOfWork : IUnitOfWork<IClientSessionHandle>
             if (_committing is not null)
                 throw new InvalidOperationException("An earlier SaveChanges is still committing. Wait for it to finish before saving again.");
 
-            _committing = _session;
+            isRetry = _failed is not null;
 
-            return _session;
+            _committing = _failed ?? _session;
+            _failed = null;
+
+            return _committing;
         }
     }
 
@@ -125,6 +144,26 @@ public class UnitOfWork : IUnitOfWork<IClientSessionHandle>
 
             if (ReferenceEquals(_session, session))
                 _session = null;
+        }
+
+        session.Dispose();
+    }
+
+    private void FailCommit(IClientSessionHandle session)
+    {
+        lock (_lock)
+        {
+            _committing = null;
+
+            if (ReferenceEquals(_session, session))
+                _session = null;
+
+            if (! _disposed && _session is null)
+            {
+                _failed = session;
+
+                return;
+            }
         }
 
         session.Dispose();

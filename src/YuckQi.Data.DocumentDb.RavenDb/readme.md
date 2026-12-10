@@ -58,7 +58,7 @@ var handler = new RetrievalHandler<Customer, Guid, IAsyncDocumentSession>(option
 
 Each query then calls `WaitForNonStaleResults`, and throws `TimeoutException` when the index is still stale after the timeout (`DocumentConventions.WaitForNonStaleResultsTimeout`, 15 seconds by default, when it is `null`). Waiting costs time on every query; to pay it once per write instead, call `scope.Advanced.WaitForIndexesAfterSaveChanges()` on the session before `SaveChanges`.
 
-`Search` takes the total from the statistics of the query that reads the page, so both come from the same state of the index, and it throws `InvalidOperationException` when more than `Int32.MaxValue` documents match.
+`Search` sorts by the criteria and then by the document id, so documents with equal sort values keep the same order on every page. Numeric properties sort by value. It takes the total from the statistics of the query that reads the page, so both come from the same state of the index, and it throws `InvalidOperationException` when more than `Int32.MaxValue` documents match.
 
 ## Session limits
 
@@ -66,12 +66,13 @@ RavenDB allows 30 requests in a session by default, and throws `InvalidOperation
 
 ## Filtering
 
+- A field name is a property of the document type, by its own name or the one it is stored under (`[JsonProperty]`), with dots for nested objects (`Address.City`) and brackets for collections (`Lines[].Sku`). The identifier property, and `Identifier` when the document type has no such property, are compared with the document id, converting the value as described in [Identifiers](#identifiers). Any name is accepted inside a dictionary, an `Object` or an abstract type, and under `@metadata`. Any other name throws `ArgumentException`, in sorts as well. When the document's property names differ from the entity's, use an `IPropertyNameResolver` to build the criteria (`ToFilterCriteria<Order, OrderDocument>(resolver)`).
 - `Contains` is a case-insensitive substring match, the same as MemDb, MongoDB and the Dapper providers. It becomes `regex(field, '(?i)...')` with the value lower-cased with the invariant culture, as RavenDB stores the index terms it matches, and escaped by `Regex.Escape`, so regex metacharacters match literally. A value that is not a `String` is converted with `Convert.ToString` in the invariant culture, as RavenDB indexes it, so `1.5` stays `1.5` in every culture. A `null` field never matches, and an empty field only matches an empty value; a `null` value throws `ArgumentException`. It is meant for string fields. Like any RavenDB regex query it checks every indexed term of the field, so it is slower than `Equal` on large collections.
 - `In` takes a collection of values. A `String` or `Byte[]` value throws `ArgumentException` instead of being split into its characters or bytes, as in MongoDB; wrap a single value in an array.
 
 ## Identifiers
 
-RavenDB document ids are strings, so document types must expose a `public String? Id { get; set; }` property, or the property the document store's `FindIdentityProperty` convention finds; any other type throws `InvalidOperationException`. The entity's `Identifier` can be any type with a `TypeConverter` that converts to and from strings, such as `String`, `Guid` or `Int32`. It is converted to the document id with the invariant culture (`Guid` as `00000000-0000-0000-0000-000000000000`, numbers without separators) and converted back the same way.
+RavenDB document ids are strings, so document types must expose a `public String? Id { get; set; }` property, or the property the document store's `FindIdentityProperty` convention finds; any other type throws `InvalidOperationException`. The entity's `Identifier` can be any type with a `TypeConverter` that converts to and from strings, such as `String`, `Guid`, `Int32` or an enum, or a type with a single public property (or one named `Value`) of such a type and a constructor that takes it, such as `record struct CustomerId(Guid Value)`. Any other type throws `InvalidOperationException`. It is converted to the document id with the invariant culture (`Guid` as `00000000-0000-0000-0000-000000000000`, numbers without separators) and converted back the same way.
 
 `Create` copies the entity's `Identifier` into the document `Id` only when the identifier is set; otherwise the session assigns the document id, such as `customers/1-A`, and converts it to the identifier type. An id that cannot be converted (a generated `customers/1-A` for an `Int32` or `Guid` identifier) throws `CreationException` with the conversion error as its inner exception, so set the identifier yourself or use `CreationOptions.IdentifierFactory` for those types. When the document is left without an identifier, or the id cannot be converted, it is evicted from the session before `CreationException` is thrown, so a later `SaveChanges` does not write it.
 
@@ -89,6 +90,9 @@ RavenDB document ids are strings, so document types must expose a `public String
 
 Upgrading to 10.6.0:
 
+- Filters and sorts on a name that isn't a field of the document type throw `ArgumentException`. They used to match nothing, or sort by nothing, and create an index. `Identifier` now stands for the document id. See [Filtering](#filtering).
+- `Search` sorts numbers by value instead of as text, and also sorts by the document id, so documents no longer repeat or go missing between pages. A search with no filters or sort now uses an index, whose results can be stale.
+- An identifier that wraps one value, such as `record struct CustomerId(Guid Value)`, uses that value as the document id, and any other type without a `TypeConverter` from `String` throws `InvalidOperationException`. Both used to get the result of `ToString()`, which is the same for every value of a class. Documents stored under such ids, such as `CustomerId { Value = ... }`, have to be stored again under the new ones.
 - `Search` sends one query instead of two, and throws `InvalidOperationException` when more than `Int32.MaxValue` documents match.
 - The identifier property is found with the document store's `FindIdentityProperty` convention instead of always being `Id`. `GetIdentifier` and `SetDocumentId` have overloads that take `DocumentConventions`.
 - `UnitOfWork.Scope` and `SaveChanges` throw `ObjectDisposedException` after `Dispose`. `Scope` used to be `null`, and `SaveChanges` threw an `InvalidOperationException` without a message.

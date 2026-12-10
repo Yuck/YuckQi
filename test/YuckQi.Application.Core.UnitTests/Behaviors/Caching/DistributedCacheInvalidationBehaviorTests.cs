@@ -222,7 +222,7 @@ public class DistributedCacheInvalidationBehaviorTests
     }
 
     [Test]
-    public async Task Handle_WhenRemoveIsCanceled_ThrowsAndStopsRemovingKeys()
+    public async Task Handle_WhenRequestIsCanceled_RemovesKeysWithAnotherToken()
     {
         var cache = new Mock<IDistributedCache>();
         var behavior = CreateBehavior(cache.Object, CacheDependencyGraph.Empty);
@@ -230,11 +230,10 @@ public class DistributedCacheInvalidationBehaviorTests
         using var source = new CancellationTokenSource();
 
         source.Cancel();
-        cache.Setup(t => t.RemoveAsync(It.IsAny<String>(), It.IsAny<CancellationToken>())).ThrowsAsync(new OperationCanceledException(source.Token));
 
-        await Assert.ThrowsAsync<OperationCanceledException>(async () => await behavior.Handle(new InvalidationPingRequest(), (t, u) => new ValueTask<InvalidationPingResponse>(response), source.Token));
+        await behavior.Handle(new InvalidationPingRequest(), (t, u) => new ValueTask<InvalidationPingResponse>(response), source.Token);
 
-        cache.Verify(t => t.RemoveAsync(It.IsAny<String>(), It.IsAny<CancellationToken>()), Times.Once);
+        cache.Verify(t => t.RemoveAsync(It.IsAny<String>(), CancellationToken.None), Times.Exactly(2));
     }
 
     [Test]
@@ -251,6 +250,53 @@ public class DistributedCacheInvalidationBehaviorTests
         Assert.That(result.Value, Is.EqualTo(1));
 
         cache.Verify(t => t.RemoveAsync(It.IsAny<String>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [TestCase("order:42", "order:42;customer=7")]
+    [TestCase("order:42;customer=7", "order:42")]
+    [TestCase("order:42;customer=7", "order:42;customer=8")]
+    [TestCase("order:42;customer=7", "order:42;customer=7")]
+    public async Task Handle_WhenIdentifierKeyInvalidated_InvalidatesEveryKeyForIdentifier(String seed, String key)
+    {
+        var cache = CreateCache();
+        var behavior = CreateBehavior(cache, CacheDependencyGraph.Empty);
+        var response = new InvalidationPingResponse(1, new HashSet<CacheKey> { seed });
+
+        await CacheAsync(cache, key);
+        await CacheAsync(cache, "order:43;customer=7");
+        await CacheAsync(cache, "order-list:42;customer=7");
+
+        await behavior.Handle(new InvalidationPingRequest(), (t, u) => new ValueTask<InvalidationPingResponse>(response), CancellationToken.None);
+
+        Assert.That(await IsCachedAsync(cache, key), Is.False);
+        Assert.That(await IsCachedAsync(cache, key), Is.True);
+        Assert.That(await IsCachedAsync(cache, "order:43;customer=7"), Is.True);
+        Assert.That(await IsCachedAsync(cache, "order-list:42;customer=7"), Is.True);
+    }
+
+    [Test]
+    public async Task Handle_WhenRequestIsCanceledAfterNext_InvalidatesAllKeys()
+    {
+        var cache = CreateCache();
+        var behavior = CreateBehavior(cache, CacheDependencyGraph.Empty);
+        var response = new InvalidationPingResponse(1, new HashSet<CacheKey> { "key1", "key2" });
+        using var source = new CancellationTokenSource();
+
+        await CacheAsync(cache, "key1");
+        await CacheAsync(cache, "key2");
+
+        var result = await behavior.Handle(new InvalidationPingRequest(), (t, u) => Next(), source.Token);
+
+        Assert.That(result, Is.SameAs(response));
+        Assert.That(await IsCachedAsync(cache, "key1"), Is.False);
+        Assert.That(await IsCachedAsync(cache, "key2"), Is.False);
+
+        ValueTask<InvalidationPingResponse> Next()
+        {
+            source.Cancel();
+
+            return new ValueTask<InvalidationPingResponse>(response);
+        }
     }
 
     private static async Task CacheAsync(IDistributedCache cache, CacheKey key)

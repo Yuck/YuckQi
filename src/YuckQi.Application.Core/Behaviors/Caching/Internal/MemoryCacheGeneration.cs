@@ -4,13 +4,13 @@ using YuckQi.Application.Core.Behaviors.Caching.Internal.Abstract;
 
 namespace YuckQi.Application.Core.Behaviors.Caching.Internal;
 
-internal sealed class MemoryCacheGeneration(IMemoryCache cache) : CacheGenerationBase<MemoryCacheGenerationToken>
+internal sealed class MemoryCacheGeneration(IMemoryCache cache, TimeSpan? duration = null) : CacheGenerationBase<MemoryCacheGenerationToken>
 {
     private static readonly Lock CreationLock = new();
 
-    private static readonly MemoryCacheEntryOptions TokenOptions = CreateTokenOptions();
+    private static readonly MemoryCacheEntryOptions ResourceTokenOptions = CreateTokenOptions(CacheItemPriority.NeverRemove);
 
-    protected override ValueTask<MemoryCacheGenerationToken?> CreateTokenAsync(String generationKey, String value, CancellationToken cancellationToken)
+    protected override ValueTask<MemoryCacheGenerationToken?> CreateTokenAsync(String generationKey, String value, MemoryCacheGenerationToken? parent, CancellationToken cancellationToken)
     {
         lock (CreationLock)
         {
@@ -20,7 +20,7 @@ internal sealed class MemoryCacheGeneration(IMemoryCache cache) : CacheGeneratio
 
             var created = new MemoryCacheGenerationToken(value);
 
-            cache.Set(generationKey, created, TokenOptions);
+            cache.Set(generationKey, created, parent is null ? ResourceTokenOptions : CreateIdentifierTokenOptions(parent));
 
             if (! ReferenceEquals(GetToken(generationKey), created))
                 return ValueTask.FromResult<MemoryCacheGenerationToken?>(null);
@@ -29,9 +29,9 @@ internal sealed class MemoryCacheGeneration(IMemoryCache cache) : CacheGeneratio
         }
     }
 
-    protected override IChangeToken GetExpirationToken(MemoryCacheGenerationToken token)
+    protected override IEnumerable<IChangeToken> GetExpirationTokens(MemoryCacheGenerationToken token)
     {
-        return token.ChangeToken;
+        return [token.ChangeToken];
     }
 
     protected override ValueTask<MemoryCacheGenerationToken?> GetTokenAsync(String generationKey, CancellationToken cancellationToken)
@@ -59,9 +59,21 @@ internal sealed class MemoryCacheGeneration(IMemoryCache cache) : CacheGeneratio
         return ValueTask.CompletedTask;
     }
 
-    private static MemoryCacheEntryOptions CreateTokenOptions()
+    private MemoryCacheEntryOptions CreateIdentifierTokenOptions(MemoryCacheGenerationToken parent)
     {
-        var options = new MemoryCacheEntryOptions { Priority = CacheItemPriority.NeverRemove, Size = 1 };
+        var options = CreateTokenOptions(CacheItemPriority.Normal);
+
+        options.AddExpirationToken(parent.ChangeToken);
+
+        if (duration.HasValue)
+            options.SetSlidingExpiration(duration.Value);
+
+        return options;
+    }
+
+    private static MemoryCacheEntryOptions CreateTokenOptions(CacheItemPriority priority)
+    {
+        var options = new MemoryCacheEntryOptions { Priority = priority, Size = 1 };
 
         options.RegisterPostEvictionCallback(OnTokenEvicted);
 

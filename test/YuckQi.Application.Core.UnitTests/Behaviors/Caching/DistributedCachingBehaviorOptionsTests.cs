@@ -38,11 +38,11 @@ public class DistributedCachingBehaviorOptionsTests
     }
 
     [Test]
-    public void Defaults_HaveNoDurationAndNoSerializerOptions()
+    public void Defaults_HaveDurationAndNoSerializerOptions()
     {
         var options = new DistributedCachingBehaviorOptions();
 
-        Assert.That(options.CacheDuration, Is.Null);
+        Assert.That(options.CacheDuration, Is.EqualTo(TimeSpan.FromHours(1)));
         Assert.That(options.SerializerOptions, Is.Null);
     }
 
@@ -57,7 +57,7 @@ public class DistributedCachingBehaviorOptionsTests
         {
             Assert.Throws<ArgumentOutOfRangeException>(() => options.CacheDuration = duration);
             Assert.Throws<ArgumentOutOfRangeException>(() => _ = new DistributedCachingBehaviorOptions(duration));
-            Assert.That(options.CacheDuration, Is.Null);
+            Assert.That(options.CacheDuration, Is.EqualTo(TimeSpan.FromHours(1)));
         }
     }
 

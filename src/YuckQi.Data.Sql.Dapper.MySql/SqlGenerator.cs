@@ -200,6 +200,9 @@ public class SqlGenerator<TRecord> : ISqlGenerator<TRecord>
         if (criteria.Operation == FilterOperation.Contains)
             return $"(lower(convert({column} using utf8mb4)) collate utf8mb4_bin {comparison} lower({parameter}) escape x'5c')";
 
+        if (criteria is { Operation: FilterOperation.NotEqual, Value: not null } && ! _schema.IsRequired(_schema.GetProperty(criteria.FieldName)))
+            return $"({column} {comparison} {parameter} or {column} is null)";
+
         return $"({column} {comparison} {parameter})";
     }
 
@@ -233,22 +236,27 @@ public class SqlGenerator<TRecord> : ISqlGenerator<TRecord>
         return $"where {filter}";
     }
 
-    private String BuildOrderSql(IEnumerable<SortCriteria> sort)
+    private String BuildOrderSql(IReadOnlyCollection<SortCriteria> sort)
     {
-        var sorting = String.Join(", ", sort.Select(t => $"{BuildColumnSql(t.Expression)}{(t.Order == SortOrder.Descending ? " desc" : String.Empty)}"));
-        if (! String.IsNullOrWhiteSpace(sorting))
-            return $"order by {sorting}";
+        var sorted = sort.Select(t => _schema.GetProperty(t.Expression)).ToHashSet();
+        var keys = _schema.KeyProperties.Where(t => ! sorted.Contains(t)).Select(BuildColumnSql);
+        var columns = String.Join(", ", sort.Select(BuildSortSql).Concat(keys));
+        if (String.IsNullOrWhiteSpace(columns))
+            return String.Empty;
 
-        var keys = String.Join(", ", _schema.KeyProperties.Select(t => QuoteIdentifier(_schema.GetColumnName(t))));
-        if (! String.IsNullOrWhiteSpace(keys))
-            return $"order by {keys}";
-
-        return String.Empty;
+        return $"order by {columns}";
     }
 
     private static String BuildParameterSql(String name)
     {
         return $"@{name}";
+    }
+
+    private String BuildSortSql(SortCriteria criteria)
+    {
+        var column = BuildColumnSql(criteria.Expression);
+
+        return criteria.Order == SortOrder.Descending ? $"{column} desc" : column;
     }
 
     private String BuildTableSql()

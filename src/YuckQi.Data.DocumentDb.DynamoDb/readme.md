@@ -12,13 +12,27 @@ Provides concrete handler implementations that operate over an `IDynamoDBContext
 - **`RetrievalHandler`** &ndash; retrieves documents by identifier or filter criteria
 - **`SearchHandler`** &ndash; paged, sorted document search
 - **`UnitOfWork`** &ndash; unit of work backed by `IDynamoDBContext`; DynamoDB operations are persisted immediately by `IDynamoDBContext`, and `SaveChanges()` / `SaveChanges(CancellationToken)` are no-ops (no transaction aggregation). `Dispose` disposes the context only when the unit of work owns it: pass `ownsContext: true` for a context you created for it, such as `new UnitOfWork(new DynamoDBContextBuilder().WithDynamoDBClient(() => client).Build(), ownsContext: true)`; `new UnitOfWork(context)` borrows it, so a context shared as a singleton is left for its owner to dispose. `Scope` and `SaveChanges` throw `ObjectDisposedException` after `Dispose` either way
+- **`ReadOptions`** &ndash; options for `RetrievalHandler` and `SearchHandler`: consistent reads and filters on unmapped fields; see [Reads](#reads)
+- **`DynamoDBContextBuilderExtensions`** / **`DateTimeOffsetConverter`** &ndash; store `DateTimeOffset` properties; see [Moments](#moments)
 - **`FilterCriteriaExtensions`** / **`FilterOperationExtensions`** &ndash; translate `FilterCriteria` into legacy `QueryFilter` / `ScanFilter` conditions for your own requests; the handlers do not use them. Values are converted with `DynamoDBEntryConversion.V1`, the conversion a default `DynamoDBContext` stores items with (numbers stay `N`, booleans become `N` `1` / `0`); pass the context's conversion to the overload that takes a `DynamoDBEntryConversion` when it is configured otherwise (for example `V2`, which stores booleans as `BOOL`). A value with no conversion throws `NotSupportedException`. `ToScanFilter` supports every operation, and `ToQueryFilter` uses `QueryOperator` for `Equal`, `GreaterThan`, `GreaterThanOrEqual`, `LessThan`, `LessThanOrEqual` and `ScanOperator` for `NotEqual`, `In` and `Contains`. `Equal` / `NotEqual` with `null` become `NULL` / `NOT_NULL`, which match a missing / present attribute: `DynamoDBContext` leaves null properties out of the item, but an attribute written elsewhere with the `NULL` type counts as present. `In` needs a non-empty collection. A legacy filter holds one condition per attribute, so two filters on the same field throw `ArgumentException`.
 
 All handlers provide overloads with an explicit `TDocument` type parameter for domain-to-document mapping.
 
 The synchronous overloads run the asynchronous DynamoDB calls on the thread pool and block the calling thread until they finish, because the AWS SDK has no synchronous `ITable` API on .NET Core. They do not deadlock under a `SynchronizationContext` (UI threads, legacy ASP.NET), but prefer the asynchronous overloads where you can.
 
+## Moments
+
+`DynamoDBContext` can't store `DateTimeOffset` properties, such as the `CreationMoment` and `RevisionMoment` of an entity used as its own document, and throws `InvalidOperationException`. Register the converter when building the context:
+
+```csharp
+var context = new DynamoDBContextBuilder().WithDynamoDBClient(() => client).AddDateTimeOffsetConverter().Build();
+```
+
+Values are stored as UTC text with a fixed width (`2026-01-01T10:00:00.0000000Z`), so they compare and sort in time order, and are read back with an offset of zero. It covers `DateTimeOffset` and `DateTimeOffset?` properties, not collections of them.
+
 ## Reads
+
+Reads are eventually consistent unless the handler is given `new ReadOptions(consistentRead: true)`: a `Get` right after a `Create` or `Revise` can return `null` or the earlier item. Consistent reads cost twice the read capacity.
 
 `Get(identifier)` reads one item by its hash key (and range key, when a range key factory is given) and returns `null` when the item does not exist.
 
@@ -26,8 +40,8 @@ Filtered reads (`Get(parameters)`, `GetList`, `Search`) are translated into Dyna
 
 - When the filters pin every hash key of the table with a single `Equal` (and at most one key-compatible condition &ndash; `Equal`, `GreaterThan`, `GreaterThanOrEqual`, `LessThan`, `LessThanOrEqual` &ndash; per range key), the handler issues a `Query` with those as the key condition and the rest as a filter.
 - Otherwise it issues a `Scan` with every filter in the filter expression. `GetList(scope)` scans the whole table. A scan reads, and is billed for, every item in the table.
-- `FilterCriteria.FieldName` is a property of the document type; a name set with `[DynamoDBProperty]`, `[DynamoDBHashKey]` or `[DynamoDBRangeKey]` is used as the attribute name, and any other name is used as given. A dotted name (`Address.City`) addresses a nested map attribute.
-- `Equal` with a `null` value matches a missing or `NULL` attribute, and `NotEqual` with `null` matches a present, non-`NULL` one; other operations with `null` throw `ArgumentException`. `In` takes a collection of values, which is read once; an empty collection returns nothing without a request, and more than 100 values are split into `IN` groups joined with `OR`. All the groups share one filter expression, which DynamoDB limits to 4 KB, so a request with more than about 400 values is rejected; split larger collections into several calls. A `String` or `Byte[]` is a single value and throws `ArgumentException`. `Contains` uses the DynamoDB `contains` function (substring or set membership), which is case-sensitive, unlike `Contains` on MemDb and the Dapper providers; to ignore case, store a lower-cased copy of the field and search that. Values are converted the way `DynamoDBContext` stores them, with `DynamoDBEntryConversion.V1` (the context's default, which stores booleans as `N` `1` / `0`) unless another conversion is passed as the `RetrievalHandler` or `SearchHandler` constructor's `conversion`; pass the conversion your context is configured with, such as `DynamoDBEntryConversion.V2` (booleans as `BOOL`), or filters on those values match nothing. A value with no DynamoDB conversion throws `NotSupportedException`.
+- `FilterCriteria.FieldName` is a property of the document type; a name set with `[DynamoDBProperty]`, `[DynamoDBHashKey]` or `[DynamoDBRangeKey]` is used as the attribute name, and is accepted as the field name too. A dotted name (`Address.City`) addresses a nested map attribute. Any other name throws `ArgumentException`, except inside a dictionary, an `Object`, an abstract type or a property with a converter. To filter on attributes the document type doesn't have, pass `new ReadOptions(allowUnmappedFields: true)`, which uses unknown names as given.
+- `Equal` with a `null` value matches a missing or `NULL` attribute, and `NotEqual` with `null` matches a present, non-`NULL` one; other operations with `null` throw `ArgumentException`. `In` takes a collection of values, which is read once; an empty collection returns nothing without a request, and more than 100 values are split into `IN` groups joined with `OR`. All the groups share one filter expression, which DynamoDB limits to 4 KB, so a request with more than about 400 values is rejected; split larger collections into several calls. A `String` or `Byte[]` is a single value and throws `ArgumentException`. `Contains` uses the DynamoDB `contains` function (substring or set membership), which is case-sensitive, unlike `Contains` on MemDb and the Dapper providers; to ignore case, store a lower-cased copy of the field and search that. Values are converted the way `DynamoDBContext` stores them: with the property's converter or its `StoreAsEpochLong` setting, with a default converter registered on the context, and otherwise with `DynamoDBEntryConversion.V1` (the context's default, which stores booleans as `N` `1` / `0`) unless another conversion is passed as the `RetrievalHandler` or `SearchHandler` constructor's `conversion`; pass the conversion your context is configured with, such as `DynamoDBEntryConversion.V2` (booleans as `BOOL`), or filters on those values match nothing. A value with no DynamoDB conversion throws `NotSupportedException`. Filters don't follow `StoreAsEpoch`, which the SDK marks obsolete, so a filter on such a property matches nothing; use `StoreAsEpochLong`.
 
 A filtered `Get` stops reading after a second match and throws `InvalidOperationException` when more than one item matches.
 
@@ -66,6 +80,10 @@ A document property marked `[DynamoDBVersion]` (a nullable numeric property, as 
 
 Upgrading to 10.6.0:
 
+- Filters on a name that isn't a property of the document type throw `ArgumentException`. They used to match nothing unless an item had such an attribute; pass `new ReadOptions(allowUnmappedFields: true)` to keep filtering on those. See [Reads](#reads).
+- Filter values are converted with the property's converter and `StoreAsEpochLong` setting. They used to ignore both, and match nothing. `StoreAsEpoch` is still not followed; use `StoreAsEpochLong`.
+- `RetrievalHandler` and `SearchHandler` take an optional `ReadOptions` as their last constructor argument, for consistent reads.
+- `AddDateTimeOffsetConverter()` on the context builder makes `DateTimeOffset` properties work, so `Create` and `Revise` no longer need a separate document type for `CreationMoment` and `RevisionMoment`. See [Moments](#moments).
 - `Search` sorts strings by ordinal instead of by the current culture.
 - `In` with a `Byte[]` value throws `ArgumentException`. It used to be split into one number per byte, which matched nothing.
 - `UnitOfWork.Scope` and `SaveChanges` throw `ObjectDisposedException` after `Dispose`. `Scope` used to be `null`, and `SaveChanges` succeeded.

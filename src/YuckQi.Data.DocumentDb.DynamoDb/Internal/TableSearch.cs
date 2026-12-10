@@ -1,11 +1,11 @@
 using System.Collections;
-using System.Reflection;
 using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.DataModel;
 using Amazon.DynamoDBv2.DocumentModel;
+using YuckQi.Data.DocumentDb.DynamoDb.Handlers.Read.Options;
 using YuckQi.Data.Filtering;
 
-namespace YuckQi.Data.DocumentDb.DynamoDb.Handlers.Read;
+namespace YuckQi.Data.DocumentDb.DynamoDb.Internal;
 
 internal sealed class TableSearch
 {
@@ -13,19 +13,28 @@ internal sealed class TableSearch
     private const Int32 InOperandLimit = 100;
     private const String KeyPrefix = "k";
 
-    private readonly DynamoDBEntryConversion _conversion;
-    private readonly IReadOnlyList<(FilterCriteria Criterion, IReadOnlyList<String> Path)> _filters;
+    private readonly Boolean _consistentRead;
+    private readonly IReadOnlyList<(FilterCriteria Criterion, AttributePath Path)> _filters;
     private readonly ITable _table;
+    private readonly FilterValueConverter _values;
 
-    public TableSearch(ITable table, Type documentType, IReadOnlyCollection<FilterCriteria>? parameters, DynamoDBEntryConversion conversion)
+    public TableSearch(IDynamoDBContext context, ITable table, Type documentType, IReadOnlyCollection<FilterCriteria>? parameters, DynamoDBEntryConversion conversion, ReadOptions options)
     {
+        ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(documentType);
         ArgumentNullException.ThrowIfNull(conversion);
+        ArgumentNullException.ThrowIfNull(options);
 
-        _conversion = conversion;
+        var converters = (context as DynamoDBContext)?.ConverterCache ?? [];
+
+        _consistentRead = options.ConsistentRead;
         _table = table;
-        _filters = (parameters ?? []).Select(t => (ToMaterialized(t), ResolvePath(documentType, t.FieldName))).ToList();
+        _values = new FilterValueConverter(conversion, converters);
+
+        var resolver = new AttributePathResolver(documentType, GetKeyNames(), converters, options.AllowUnmappedFields);
+
+        _filters = (parameters ?? []).Select(t => (ToMaterialized(t), resolver.Resolve(t.FieldName))).ToList();
     }
 
     public async Task<Int32> Count(CancellationToken cancellationToken)
@@ -112,6 +121,7 @@ internal sealed class TableSearch
             {
                 AttributesToGet = projected ? [.. keys] : null,
                 CollectResults = false,
+                ConsistentRead = _consistentRead,
                 FilterExpression = ToExpression(_filters, FilterPrefix),
                 Select = select
             };
@@ -123,6 +133,7 @@ internal sealed class TableSearch
         {
             AttributesToGet = projected ? [.. keys] : null,
             CollectResults = false,
+            ConsistentRead = _consistentRead,
             FilterExpression = ToExpression(_filters.Where(t => ! IsKey(t.Path, keys)), FilterPrefix),
             KeyExpression = ToExpression(_filters.Where(t => IsKey(t.Path, keys)), KeyPrefix),
             Select = select
@@ -133,7 +144,7 @@ internal sealed class TableSearch
 
     private List<FilterCriteria> GetCriteria(String attributeName)
     {
-        return _filters.Where(t => t.Path.Count == 1 && String.Equals(t.Path[0], attributeName, StringComparison.Ordinal)).Select(t => t.Criterion).ToList();
+        return _filters.Where(t => t.Path.Names.Count == 1 && String.Equals(t.Path.Names[0], attributeName, StringComparison.Ordinal)).Select(t => t.Criterion).ToList();
     }
 
     private HashSet<String> GetKeyNames()
@@ -144,9 +155,9 @@ internal sealed class TableSearch
         return new HashSet<String>(hashKeys.Concat(rangeKeys), StringComparer.Ordinal);
     }
 
-    private static Boolean IsKey(IReadOnlyList<String> path, HashSet<String> keys)
+    private static Boolean IsKey(AttributePath path, HashSet<String> keys)
     {
-        return path.Count == 1 && keys.Contains(path[0]);
+        return path.Names.Count == 1 && keys.Contains(path.Names[0]);
     }
 
     private static Boolean IsKeyConditionOperation(FilterOperation operation)
@@ -159,26 +170,9 @@ internal sealed class TableSearch
         return _filters.Any(t => t.Criterion.Operation == FilterOperation.In && t.Criterion.Value is IReadOnlyCollection<Object?> { Count: 0 });
     }
 
-    private static IReadOnlyList<String> ResolvePath(Type documentType, String fieldName)
+    private String ToComparison(FilterCriteria criterion, AttributePath attributePath, String path, String placeholder, Expression expression)
     {
-        var path = new List<String>();
-        var type = documentType;
-
-        foreach (var segment in fieldName.Split('.'))
-        {
-            var property = type?.GetProperties(BindingFlags.Public | BindingFlags.Instance).FirstOrDefault(t => String.Equals(t.Name, segment, StringComparison.Ordinal));
-            var attributeName = property?.GetCustomAttribute<DynamoDBRenamableAttribute>(true)?.AttributeName;
-
-            path.Add(String.IsNullOrEmpty(attributeName) ? segment : attributeName);
-            type = property?.PropertyType;
-        }
-
-        return path;
-    }
-
-    private String ToComparison(FilterCriteria criterion, String path, String placeholder, Expression expression)
-    {
-        var value = AddValue(expression, placeholder, ToEntry(criterion.FieldName, criterion.Value));
+        var value = AddValue(expression, placeholder, _values.ToEntry(criterion.FieldName, attributePath, criterion.Value));
 
         return criterion.Operation switch
         {
@@ -193,38 +187,20 @@ internal sealed class TableSearch
         };
     }
 
-    private String ToCondition(FilterCriteria criterion, IReadOnlyList<String> attributePath, String placeholder, Expression expression)
+    private String ToCondition(FilterCriteria criterion, AttributePath attributePath, String placeholder, Expression expression)
     {
-        var path = ToPath(attributePath, placeholder, expression);
+        var path = ToPath(attributePath.Names, placeholder, expression);
 
         if (criterion.Operation == FilterOperation.In)
-            return ToInCondition(criterion, path, placeholder, expression);
+            return ToInCondition(criterion, attributePath, path, placeholder, expression);
 
         if (criterion.Value is null)
             return ToNullCondition(criterion, path, placeholder, expression);
 
-        return ToComparison(criterion, path, placeholder, expression);
+        return ToComparison(criterion, attributePath, path, placeholder, expression);
     }
 
-    private DynamoDBEntry ToEntry(String fieldName, Object? value)
-    {
-        if (value is null)
-            return DynamoDBNull.Null;
-
-        if (value is DynamoDBEntry entry)
-            return entry;
-
-        try
-        {
-            return _conversion.ConvertToEntry(value.GetType(), value);
-        }
-        catch (InvalidOperationException exception)
-        {
-            throw new NotSupportedException($"The filter on '{fieldName}' uses a {value.GetType().Name} value, which cannot be converted to a DynamoDB attribute value.", exception);
-        }
-    }
-
-    private Expression? ToExpression(IEnumerable<(FilterCriteria Criterion, IReadOnlyList<String> Path)> filters, String prefix)
+    private Expression? ToExpression(IEnumerable<(FilterCriteria Criterion, AttributePath Path)> filters, String prefix)
     {
         var expression = new Expression();
         var conditions = new List<String>();
@@ -240,7 +216,7 @@ internal sealed class TableSearch
         return expression;
     }
 
-    private String ToInCondition(FilterCriteria criterion, String path, String placeholder, Expression expression)
+    private String ToInCondition(FilterCriteria criterion, AttributePath attributePath, String path, String placeholder, Expression expression)
     {
         if (criterion.Value is not IReadOnlyCollection<Object?> values)
             throw new ArgumentException($"The filter on '{criterion.FieldName}' uses {nameof(FilterOperation.In)} and needs a collection of values.", nameof(criterion));
@@ -248,7 +224,7 @@ internal sealed class TableSearch
         var names = new List<String>();
 
         foreach (var value in values)
-            names.Add(AddValue(expression, $"{placeholder}_{names.Count}", ToEntry(criterion.FieldName, value)));
+            names.Add(AddValue(expression, $"{placeholder}_{names.Count}", _values.ToEntry(criterion.FieldName, attributePath, value)));
 
         var groups = names.Chunk(InOperandLimit).Select(t => $"{path} IN ({String.Join(", ", t)})").ToList();
         if (groups.Count == 1)

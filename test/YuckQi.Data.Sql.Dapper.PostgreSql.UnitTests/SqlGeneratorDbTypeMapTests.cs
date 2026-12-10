@@ -23,4 +23,16 @@ public class SqlGeneratorDbTypeMapTests
     {
         Assert.That(new SqlGenerator<OrderRecord>().DbTypeMap[type], Is.EqualTo(expected));
     }
+
+    [Test]
+    public void DbTypeMap_ConvertsOffsetsToUtc()
+    {
+        Assert.That(new SqlGenerator<OrderRecord>().DbTypeMap.ConvertsOffsetsToUtc, Is.True);
+    }
+
+    [Test]
+    public void DbTypeMap_LeavesDateTimeToProvider()
+    {
+        Assert.That(new SqlGenerator<OrderRecord>().DbTypeMap.ContainsKey(typeof(DateTime)), Is.False);
+    }
 }

@@ -4,7 +4,7 @@ namespace YuckQi.Application.Core.Behaviors.Caching;
 
 public record DistributedCachingBehaviorOptions
 {
-    private TimeSpan? _cacheDuration;
+    private TimeSpan? _cacheDuration = TimeSpan.FromHours(1);
 
     public TimeSpan? CacheDuration
     {

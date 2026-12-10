@@ -28,7 +28,7 @@ public class MemoryCachingBehavior<TRequest, TResponse>(IMemoryCache cache, IOpt
 
         try
         {
-            storageKey = await new MemoryCacheGeneration(cache).GetStorageKeyAsync(key, cancellationToken);
+            storageKey = await new MemoryCacheGeneration(cache, settings.CacheDuration).GetStorageKeyAsync(key, cancellationToken);
 
             if (storageKey is { IsNew: false } && cache.TryGetValue(storageKey.Value, out var cached) && cached is Byte[] bytes && serializer.TryDeserialize(bytes, out var result))
             {
@@ -75,8 +75,8 @@ public class MemoryCachingBehavior<TRequest, TResponse>(IMemoryCache cache, IOpt
             var cacheDuration = settings.CacheDuration;
             if (cacheDuration.HasValue)
                 options.SetAbsoluteExpiration(cacheDuration.Value);
-            if (storageKey.ExpirationToken is not null)
-                options.AddExpirationToken(storageKey.ExpirationToken);
+            foreach (var token in storageKey.ExpirationTokens)
+                options.AddExpirationToken(token);
 
             cache.Set(storageKey.Value, bytes, options);
 

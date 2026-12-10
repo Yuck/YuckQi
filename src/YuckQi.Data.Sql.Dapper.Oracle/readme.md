@@ -4,7 +4,7 @@ An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) f
 
 ## Key Types
 
-- **`SqlGenerator<TRecord>`** &ndash; Oracle-specific `ISqlGenerator` implementation using double-quoted identifiers (as written, or folded to upper case with `IdentifierCasing.Fold`), `:param` bind variables numbered by position (`:c0` for record values, `:p0` for filter values, so properties named after reserved words such as `Date` or `Level` bind), `OFFSET ... FETCH` pagination, and `lower(column) LIKE lower(value)` with `ESCAPE` for `FilterOperation.Contains` (a case-insensitive substring match whatever the session or column collation). A search with no sort orders by the record's key columns
+- **`SqlGenerator<TRecord>`** &ndash; Oracle-specific `ISqlGenerator` implementation using double-quoted identifiers (as written, or folded to upper case with `IdentifierCasing.Fold`), `:param` bind variables numbered by position (`:c0` for record values, `:p0` for filter values, so properties named after reserved words such as `Date` or `Level` bind), `OFFSET ... FETCH` pagination, and `lower(column) LIKE lower(value)` with `ESCAPE` for `FilterOperation.Contains` (a case-insensitive substring match whatever the session or column collation). A search orders by its sort and then by the record's key columns
 - **`SqlGenerator.DbTypeMap`** &ndash; the `DbTypeMap` this package's `SqlGenerator` gives the handlers, which use it unless you pass a map; start a custom map from it with `With(type, dbType)`
 - **Handlers** &ndash; use `RetrievalHandler`, `SearchHandler`, `CreationHandler`, `RevisionHandler` and `PhysicalDeletionHandler` from YuckQi.Data.Sql.Dapper with this package's `SqlGenerator`: `new SearchHandler<Customer, Int32, IDbTransaction>(new SqlGenerator<Customer>())`. They bind values with the generator's `DbTypeMap` unless you pass a map. A generated key is read back with `returning ... into` an output parameter. See the [YuckQi.Data.Sql.Dapper readme](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper) for which columns they read and write and how identifiers are mapped to keys
 
@@ -41,10 +41,11 @@ Oracle accepts at most 1000 values in an `in` list, so an `In` filter with more 
 
 ## Empty Strings
 
-Oracle stores `''` as `NULL`, so a property saved as `""` is read back as `null`. Filters follow suit: `Equal` with `""` matches `NULL`, `NotEqual` with `""` matches everything else, and an empty string in an `In` collection matches `NULL`.
+Oracle stores `''` as `NULL`, so a property saved as `""` is read back as `null`. Filters follow suit: `Equal` with `""` matches `NULL`, `NotEqual` with `""` matches everything else, `NotEqual` with any other value also matches `NULL`, and an empty string in an `In` collection matches `NULL`.
 
 Upgrading to 10.6.0:
 
+- `NotEqual` filters with a value also return rows where the column is `NULL`, and sorted searches also order by the key columns. See the [YuckQi.Data.Sql.Dapper readme](https://www.nuget.org/packages/YuckQi.Data.Sql.Dapper).
 - `In` filters with more than 1000 values no longer fail with `ORA-01795`.
 - `DbTypes` is removed. Use the generator's `DbTypeMap` (`new SqlGenerator<Customer>().DbTypeMap`) instead of `DbTypes.Default`; it holds the same entries, and every generator returns the same map.
 - `SByte`, `UInt16`, `UInt32` and `UInt64` values are bound as `DbType.Int16`, `Int32`, `Int64` and `Decimal`. ODP.NET doesn't accept the originals.

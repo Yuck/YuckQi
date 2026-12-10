@@ -308,6 +308,10 @@ public class SearchHandlerTests
     {
         public Int32 Identifier { get; set; }
 
+        public Boolean IsActive { get; set; }
+
         public String Name { get; set; } = String.Empty;
+
+        public Int32 Score { get; set; }
     }
 }

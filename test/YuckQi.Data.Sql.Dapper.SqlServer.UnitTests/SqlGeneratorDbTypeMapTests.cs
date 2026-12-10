@@ -9,6 +9,7 @@ public class SqlGeneratorDbTypeMapTests
     private static readonly TestCaseData[] Mappings =
     [
         new TestCaseData(typeof(DateOnly), DbType.Date),
+        new TestCaseData(typeof(DateTime), DbType.DateTime2),
         new TestCaseData(typeof(Int16), DbType.Int16),
         new TestCaseData(typeof(Byte[]), DbType.Binary),
         new TestCaseData(typeof(SByte), DbType.Int16),

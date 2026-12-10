@@ -98,6 +98,8 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var document = MapToData(entity) ?? throw new DocumentMappingException<TDomainEntity, TDocument>(Operation);
 
+        ThrowIfIdentifierOmitted(document);
+
         collection.InsertOne(scope, document);
 
         var identifier = document.GetIdentifier<TDocument, TIdentifier>();
@@ -118,6 +120,8 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
         var database = scope.Client.GetDatabase(databaseName ?? DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var document = MapToData(entity) ?? throw new DocumentMappingException<TDomainEntity, TDocument>(Operation);
+
+        ThrowIfIdentifierOmitted(document);
 
         await collection.InsertOneAsync(scope, document, cancellationToken: cancellationToken);
 
@@ -167,6 +171,9 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
         if (documents is null || documents.Count != entities.Count || documents.Any(t => t is null))
             throw new DocumentMappingException<TDomainEntity, TDocument>(Operation);
 
+        foreach (var document in documents)
+            ThrowIfIdentifierOmitted(document);
+
         return documents;
     }
 
@@ -188,5 +195,13 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
             if (IsIdentifierSet(identifier))
                 SetIdentifier(entity, identifier);
         }
+    }
+
+    private static void ThrowIfIdentifierOmitted(TDocument document)
+    {
+        if (! document.OmitsIdentifier())
+            return;
+
+        throw new CreationException<TDomainEntity>(new InvalidOperationException($"The identifier of '{DocumentType.Name}' is unset and its mapping leaves it out of the document, so the server would generate one that can't be read back. Set it before creating the entity, or give the member an identifier generator."));
     }
 }

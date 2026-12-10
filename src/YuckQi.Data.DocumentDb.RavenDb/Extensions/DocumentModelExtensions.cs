@@ -1,9 +1,9 @@
 using System.Collections.Concurrent;
-using System.ComponentModel;
 using System.Reflection;
 using Raven.Client.Documents.Conventions;
 using Raven.Client.Documents.Session;
 using YuckQi.Data.DocumentDb.RavenDb.Attributes;
+using YuckQi.Data.DocumentDb.RavenDb.Internal;
 
 namespace YuckQi.Data.DocumentDb.RavenDb.Extensions;
 
@@ -12,6 +12,7 @@ public static class DocumentModelExtensions
     private static readonly ConcurrentDictionary<Type, CollectionAttribute?> CollectionAttributeByType = new ();
     private static readonly ConcurrentDictionary<Type, DatabaseAttribute?> DatabaseAttributeByType = new ();
     private static readonly DocumentConventions DefaultConventions = new ();
+    private static readonly IdentifierConverter IdentifierConverter = new ();
 
     public static String? GetCollectionName(this Type? type)
     {
@@ -88,10 +89,8 @@ public static class DocumentModelExtensions
     {
         if (identifier is null)
             throw new ArgumentNullException(nameof(identifier));
-        if (identifier is String id)
-            return id;
 
-        return TypeDescriptor.GetConverter(typeof(TIdentifier)).ConvertToInvariantString(identifier) ?? throw new InvalidOperationException("Identifier string representation cannot be null.");
+        return IdentifierConverter.ToText(identifier);
     }
 
     public static DocumentConventions UseCollectionAttributes(this DocumentConventions conventions)
@@ -161,14 +160,12 @@ public static class DocumentModelExtensions
 
     private static TIdentifier ToIdentifier<TIdentifier>(String id)
     {
-        var converter = TypeDescriptor.GetConverter(typeof(TIdentifier));
-
         try
         {
-            if (converter.CanConvertFrom(typeof(String)) && converter.ConvertFromInvariantString(id) is TIdentifier identifier)
+            if (IdentifierConverter.ToIdentifier(id, typeof(TIdentifier)) is TIdentifier identifier)
                 return identifier;
         }
-        catch (Exception exception) when (exception is ArgumentException or FormatException or NotSupportedException or OverflowException)
+        catch (Exception exception) when (exception is ArgumentException or FormatException or NotSupportedException or OverflowException or TargetInvocationException)
         {
             throw new InvalidOperationException($"Document id '{id}' cannot be converted to {typeof(TIdentifier).Name}.", exception);
         }
