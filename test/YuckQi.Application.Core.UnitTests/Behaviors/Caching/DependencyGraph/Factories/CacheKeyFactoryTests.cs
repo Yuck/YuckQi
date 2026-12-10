@@ -233,6 +233,28 @@ public class CacheKeyFactoryTests
     }
 
     [Test]
+    public void Create_WithSetsOrDictionariesInDifferentOrder_CreatesSameKey()
+    {
+        var firstSet = CacheKeyFactory.Create("batch", new HashSet<String> { "a", "b" });
+        var secondSet = CacheKeyFactory.Create("batch", new HashSet<String> { "b", "a" });
+        var firstMap = CacheKeyFactory.Create("batch", 1, ("map", new Dictionary<String, Int32> { ["x"] = 1, ["y"] = 2 }));
+        var secondMap = CacheKeyFactory.Create("batch", 1, ("map", new Dictionary<String, Int32> { ["y"] = 2, ["x"] = 1 }));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(firstSet, Is.EqualTo(secondSet));
+            Assert.That(ParseSuccessfully(secondSet).Identifier, Is.EqualTo("[\"a\",\"b\"]"));
+            Assert.That(firstMap, Is.EqualTo(secondMap));
+        }
+    }
+
+    [Test]
+    public void Create_WithListsInDifferentOrder_CreatesDifferentKeys()
+    {
+        Assert.That(CacheKeyFactory.Create("batch", new List<Int32> { 1, 2 }), Is.Not.EqualTo(CacheKeyFactory.Create("batch", new List<Int32> { 2, 1 })));
+    }
+
+    [Test]
     public void Create_WithDifferentCollections_CreatesDifferentKeys()
     {
         var first = CacheKeyFactory.Create("batch", new[] { 1, 2 });

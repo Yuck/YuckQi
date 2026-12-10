@@ -135,7 +135,9 @@ public class RetrievalHandlerTests
         using var store = new OfflineDocumentStore("Default");
         using var session = store.OpenAsyncSession();
         var stored = new SurLaTableDocument { Identifier = "surlatables/1-A", Name = "ABC", Tags = ["a"] };
+        var conversions = 0;
 
+        store.BeforeConversionToEntity += (_, _) => conversions++;
         await session.StoreAsync(stored, "surlatables/1-A", CancellationToken.None);
 
         var found = await new RetrievalHandler<SurLaTableDocument, String, IAsyncDocumentSession>().Get("surlatables/1-A", session, CancellationToken.None) ?? throw new AssertionException("Document not found.");
@@ -151,6 +153,7 @@ public class RetrievalHandlerTests
             Assert.That(stored.Tags, Is.EqualTo(new[] { "a" }));
             Assert.That(session.Advanced.IsLoaded("surlatables/1-A"), Is.True);
             Assert.That(session.Advanced.NumberOfRequests, Is.Zero);
+            Assert.That(conversions, Is.Zero);
         }
     }
 

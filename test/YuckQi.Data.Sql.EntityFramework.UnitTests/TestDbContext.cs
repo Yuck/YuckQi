@@ -16,6 +16,8 @@ internal class TestDbContext(DbContextOptions<TestDbContext> options) : DbContex
 
     public DbSet<ManualKeyRecord> ManualKey => Set<ManualKeyRecord>();
 
+    public DbSet<MemberRecord> Members => Set<MemberRecord>();
+
     public DbSet<PersonRecord> People => Set<PersonRecord>();
 
     public DbSet<ShipmentRecord> Shipments => Set<ShipmentRecord>();
@@ -25,6 +27,8 @@ internal class TestDbContext(DbContextOptions<TestDbContext> options) : DbContex
     public DbSet<SurLaTableRecord> SurLaTable => Set<SurLaTableRecord>();
 
     public DbSet<TagRecord> Tags => Set<TagRecord>();
+
+    public DbSet<TeamRecord> Teams => Set<TeamRecord>();
 
     public DbSet<TicketRecord> Tickets => Set<TicketRecord>();
 
@@ -55,6 +59,11 @@ internal class TestDbContext(DbContextOptions<TestDbContext> options) : DbContex
             t.Property(u => u.Id).ValueGeneratedNever();
             t.Ignore(u => u.Identifier);
         });
+        modelBuilder.Entity<MemberRecord>(t =>
+        {
+            t.HasKey(u => u.Id);
+            t.Property(u => u.Id).ValueGeneratedNever();
+        });
         modelBuilder.Entity<PersonRecord>(t =>
         {
             t.HasKey(u => u.Id);
@@ -74,7 +83,19 @@ internal class TestDbContext(DbContextOptions<TestDbContext> options) : DbContex
             t.HasKey(u => u.Id);
             t.Property(u => u.Name).IsRequired();
         });
+        modelBuilder.Entity<SurLaTableViewRecord>(t =>
+        {
+            t.HasNoKey();
+            t.Ignore(u => u.Identifier);
+            t.ToInMemoryQuery(() => SurLaTable.Select(u => new SurLaTableViewRecord { Id = u.Id, Name = u.Name }));
+        });
         modelBuilder.Entity<TagRecord>(t => t.HasKey(u => u.Id));
+        modelBuilder.Entity<TeamRecord>(t =>
+        {
+            t.HasKey(u => u.Id);
+            t.Property(u => u.Id).ValueGeneratedNever();
+            t.HasMany(u => u.Members).WithOne(u => u.Team).HasForeignKey(u => u.TeamId);
+        });
         modelBuilder.Entity<TicketRecord>(t =>
         {
             t.HasKey(u => u.Id);

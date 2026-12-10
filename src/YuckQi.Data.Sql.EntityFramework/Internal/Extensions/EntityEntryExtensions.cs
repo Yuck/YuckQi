@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 
@@ -5,36 +6,43 @@ namespace YuckQi.Data.Sql.EntityFramework.Internal.Extensions;
 
 internal static class EntityEntryExtensions
 {
-    public static Object ToUntrackedCopy(this EntityEntry entry)
+    public static Object ToUntrackedCopy(this EntityEntry entry, Dictionary<Object, Object> copies)
     {
+        if (copies.TryGetValue(entry.Entity, out var existing))
+            return existing;
+
         var copy = entry.CurrentValues.ToObject();
 
-        foreach (var reference in entry.References.Where(t => IsOwned(t.Metadata)))
-            if (reference.TargetEntry is { } target)
-                SetMember(reference.Metadata, copy, ToUntrackedCopy(target));
+        copies.Add(entry.Entity, copy);
 
-        foreach (var collection in entry.Collections.Where(t => IsOwned(t.Metadata)))
-            CopyCollection(entry, collection, copy);
+        foreach (var reference in entry.References)
+            if (reference.CurrentValue is { } value)
+                SetMember(reference.Metadata, copy, reference.TargetEntry is { } target ? ToUntrackedCopy(target, copies) : value);
+
+        foreach (var collection in entry.Collections)
+            CopyCollection(entry.Context, collection, copy, copies);
 
         return copy;
     }
 
-    private static void CopyCollection(EntityEntry entry, CollectionEntry collection, Object copy)
+    private static void CopyCollection(DbContext context, CollectionEntry collection, Object copy, Dictionary<Object, Object> copies)
     {
         if (collection.CurrentValue is null)
             return;
 
-        var accessor = collection.Metadata.GetCollectionAccessor() ?? throw new InvalidOperationException($"The owned collection '{collection.Metadata.Name}' cannot be copied.");
+        var accessor = collection.Metadata.GetCollectionAccessor() ?? throw new InvalidOperationException($"The collection '{collection.Metadata.Name}' cannot be copied.");
 
         accessor.GetOrCreate(copy, true);
 
         foreach (var item in collection.CurrentValue)
-            accessor.Add(copy, ToUntrackedCopy(entry.Context.Entry(item)), true);
+            accessor.Add(copy, CopyItem(context, item, copies), true);
     }
 
-    private static Boolean IsOwned(INavigationBase navigation)
+    private static Object CopyItem(DbContext context, Object item, Dictionary<Object, Object> copies)
     {
-        return navigation is INavigation { ForeignKey.IsOwnership: true, IsOnDependent: false };
+        var entry = context.Entry(item);
+
+        return entry.State == EntityState.Detached ? item : ToUntrackedCopy(entry, copies);
     }
 
     private static void SetMember(INavigationBase navigation, Object target, Object value)
@@ -44,6 +52,6 @@ internal static class EntityEntryExtensions
         else if (navigation.FieldInfo is { } field)
             field.SetValue(target, value);
         else
-            throw new InvalidOperationException($"The owned navigation '{navigation.Name}' cannot be set.");
+            throw new InvalidOperationException($"The navigation '{navigation.Name}' cannot be set.");
     }
 }

@@ -44,7 +44,7 @@ RavenDB cannot move a stored document to another collection: `Revise` keeps the 
 
 `Get` by identifier loads the document (`LoadAsync`), so it sees documents stored or changed earlier in the session and documents saved by anyone else, as the other providers do.
 
-When the document type is the entity type, so documents are returned without mapping, `Get`, `GetList` and `Search` return a copy of each document the session tracks, made with the store's serializer, instead of the tracked instance. A change to the entity is then saved only when it is passed to `Revise`. The session keeps the document as it was read, with its change vector, which `Revise` uses. Copying costs a serialization of each document.
+When the document type is the entity type, so documents are returned without mapping, `Get`, `GetList` and `Search` return a copy of each document the session tracks, made with the store's serializer, instead of the tracked instance. Conversion listeners such as `OnBeforeConversionToEntity` don't run for the copy. A change to the entity is then saved only when it is passed to `Revise`. The session keeps the document as it was read, with its change vector, which `Revise` uses. Copying costs a serialization of each document.
 
 `Get` and `GetList` with filter criteria or an expression, and `Search`, run a RavenDB query against an index instead:
 

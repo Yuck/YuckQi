@@ -12,7 +12,10 @@ internal sealed class CacheKeyValueFormatter
     private const Int32 MaximumDepth = 16;
     private const String NullText = "null";
 
+    private static readonly Type[] UnorderedCollectionDefinitions = [typeof(IDictionary<,>), typeof(IReadOnlyDictionary<,>), typeof(IReadOnlySet<>), typeof(ISet<>)];
+
     private readonly ConcurrentDictionary<Type, IReadOnlyList<PropertyInfo>> _properties = new ();
+    private readonly ConcurrentDictionary<Type, Boolean> _sortsItems = new ();
     private readonly ConcurrentDictionary<Type, Boolean> _usesOwnText = new ();
 
     public String Format(Object value)
@@ -50,8 +53,8 @@ internal sealed class CacheKeyValueFormatter
             DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("O", CultureInfo.InvariantCulture),
             TimeOnly time => time.ToString("O", CultureInfo.InvariantCulture),
             IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
-            ITuple tuple => FormatSequence('(', Enumerable.Range(0, tuple.Length).Select(t => tuple[t]), ')', depth),
-            IEnumerable items => FormatSequence('[', items.Cast<Object?>(), ']', depth),
+            ITuple tuple => FormatSequence('(', Enumerable.Range(0, tuple.Length).Select(t => tuple[t]), ')', false, depth),
+            IEnumerable items => FormatSequence('[', items.Cast<Object?>(), ']', _sortsItems.GetOrAdd(value.GetType(), IsUnordered), depth),
             _ when _usesOwnText.GetOrAdd(value.GetType(), DeclaresOwnText) => value.ToString() ?? String.Empty,
             _ => FormatProperties(value, depth)
         };
@@ -74,14 +77,21 @@ internal sealed class CacheKeyValueFormatter
         return "{" + String.Join(",", members) + "}";
     }
 
-    private String FormatSequence(Char open, IEnumerable<Object?> values, Char close, Int32 depth)
+    private String FormatSequence(Char open, IEnumerable<Object?> values, Char close, Boolean sort, Int32 depth)
     {
-        return open + String.Join(",", values.Select(t => FormatElement(t, depth + 1))) + close;
+        var elements = values.Select(t => FormatElement(t, depth + 1));
+
+        return open + String.Join(",", sort ? elements.Order(StringComparer.Ordinal) : elements) + close;
     }
 
     private static IReadOnlyList<PropertyInfo> GetProperties(Type type)
     {
         return type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(t => t.CanRead && t.GetIndexParameters().Length == 0).OrderBy(t => t.Name, StringComparer.Ordinal).ToList();
+    }
+
+    private static Boolean IsUnordered(Type type)
+    {
+        return typeof(IDictionary).IsAssignableFrom(type) || type.GetInterfaces().Any(t => t.IsGenericType && UnorderedCollectionDefinitions.Contains(t.GetGenericTypeDefinition()));
     }
 
     private static String Quote(String text)

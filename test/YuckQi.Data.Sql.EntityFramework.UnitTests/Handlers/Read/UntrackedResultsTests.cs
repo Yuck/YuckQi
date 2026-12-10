@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using NUnit.Framework;
 using YuckQi.Data.Sql.EntityFramework.Handlers.Read;
 using YuckQi.Data.Sql.EntityFramework.Handlers.Write;
+using YuckQi.Data.Sorting;
 using YuckQi.Domain.ValueObjects;
 
 namespace YuckQi.Data.Sql.EntityFramework.UnitTests.Handlers.Read;
@@ -122,6 +123,49 @@ public class UntrackedResultsTests
         }
     }
 
+    [Test]
+    public async Task GetListAndSearch_WithKeylessRecord_ReturnsRecords()
+    {
+        await using var context = new TestDbContext(CreateOptions());
+
+        var listed = await new RetrievalHandler<SurLaTableViewRecord, Int32, TestDbContext>().GetList(context, CancellationToken.None);
+        var found = await new SearchHandler<SurLaTableViewRecord, Int32, TestDbContext>().Search([], new Page(1, 10), [new SortCriteria("Name", SortOrder.Ascending)], context, CancellationToken.None);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(listed.Select(t => t.Name), Is.EquivalentTo(new[] { "A", "B" }));
+            Assert.That(found.Items.Select(t => t.Name), Is.EqualTo(new[] { "A", "B" }));
+        }
+    }
+
+    [Test]
+    public void Get_WithLoadedNavigations_CopiesRelatedRecords()
+    {
+        var options = CreateOptions();
+
+        using (var context = new TestDbContext(options))
+        {
+            var tracked = context.Members.OrderBy(t => t.Id).ToList();
+            var team = new RetrievalHandler<TeamRecord, Int32, TestDbContext>().Get(1, context) ?? throw new AssertionException("Record not found.");
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(team.Members.Select(t => t.Name), Is.EquivalentTo(new[] { "Ada", "Grace" }));
+                Assert.That(team.Members.Any(t => tracked.Any(u => ReferenceEquals(t, u))), Is.False);
+                Assert.That(team.Members.Select(t => t.Team), Has.All.SameAs(team));
+            }
+
+            team.Members[0].Name = "changed";
+            context.SaveChanges();
+
+            Assert.That(tracked.Select(t => t.Name), Is.EqualTo(new[] { "Ada", "Grace" }));
+        }
+
+        using var verification = new TestDbContext(options);
+
+        Assert.That(verification.Members.Select(t => t.Name), Is.EquivalentTo(new[] { "Ada", "Grace" }));
+    }
+
     private static DbContextOptions<TestDbContext> CreateOptions()
     {
         var options = new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase($"{Guid.NewGuid()}").Options;
@@ -131,6 +175,7 @@ public class UntrackedResultsTests
         context.SurLaTable.Add(new SurLaTableRecord { Id = 1, Name = "A" });
         context.SurLaTable.Add(new SurLaTableRecord { Id = 2, Name = "B" });
         context.People.Add(new PersonRecord { Address = new PersonAddress { City = "Lisbon" }, FirstName = "Ada", Id = 1, LastName = "Lovelace" });
+        context.Teams.Add(new TeamRecord { Id = 1, Members = [new MemberRecord { Id = 1, Name = "Ada" }, new MemberRecord { Id = 2, Name = "Grace" }], Name = "Analysts" });
         context.SaveChanges();
 
         return options;
