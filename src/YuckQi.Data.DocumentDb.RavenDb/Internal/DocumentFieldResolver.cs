@@ -4,6 +4,7 @@ using Newtonsoft.Json.Serialization;
 using Raven.Client.Documents.Conventions;
 using Raven.Client.Documents.Session;
 using Raven.Client.Json.Serialization.NewtonsoftJson;
+using YuckQi.Data.DocumentDb.RavenDb.Extensions;
 using YuckQi.Domain.Entities.Abstract.Interfaces;
 
 namespace YuckQi.Data.DocumentDb.RavenDb.Internal;
@@ -23,7 +24,7 @@ internal sealed class DocumentFieldResolver<TDocument>(DocumentConventions conve
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
 
         if (IsIdentifier(name))
-            return new DocumentField(DocumentField.IdentifierName, OrderingType.String);
+            return new DocumentField(DocumentField.IdentifierName, OrderingType.String, DocumentModelExtensions.GetDocumentIdPrefix(typeof(TDocument), conventions));
         if (name.StartsWith(MetadataPrefix, StringComparison.Ordinal))
             return new DocumentField(name, OrderingType.String);
 

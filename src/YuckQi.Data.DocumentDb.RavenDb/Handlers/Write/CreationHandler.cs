@@ -40,7 +40,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
             if (! IsIdentifierSet(entity.Identifier))
                 continue;
 
-            var id = entity.Identifier.ToDocumentId();
+            var id = entity.Identifier.ToDocumentId(typeof(TDocument), scope.Advanced.DocumentStore.Conventions);
             if (! ids.Add(id))
                 throw new CreationException<TDomainEntity>(new InvalidOperationException($"Document id '{id}' occurs more than once in the batch."));
 
@@ -86,7 +86,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
         ThrowIfTracked(document, scope);
 
         if (IsIdentifierSet(entity.Identifier))
-            await ThrowIfExists(entity.Identifier.ToDocumentId(), scope, cancellationToken);
+            await ThrowIfExists(entity.Identifier.ToDocumentId(typeof(TDocument), scope.Advanced.DocumentStore.Conventions), scope, cancellationToken);
 
         try
         {
@@ -135,7 +135,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Crea
         {
             document.SetDocumentId(entity.Identifier, scope.Advanced.DocumentStore.Conventions);
 
-            await StoreOrThrow(() => scope.StoreAsync(document, String.Empty, entity.Identifier.ToDocumentId(), cancellationToken));
+            await StoreOrThrow(() => scope.StoreAsync(document, String.Empty, entity.Identifier.ToDocumentId(typeof(TDocument), scope.Advanced.DocumentStore.Conventions), cancellationToken));
 
             return entity.Identifier;
         }

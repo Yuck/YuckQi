@@ -203,8 +203,8 @@ public class DocumentQueryExtensionsTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(values.First(), Is.EqualTo("5"));
-            Assert.That(values.Last(), Is.EqualTo(new[] { "5", "6" }));
+            Assert.That(values.First(), Is.EqualTo("books/5"));
+            Assert.That(values.Last(), Is.EqualTo(new[] { "books/5", "books/6" }));
         }
     }
 

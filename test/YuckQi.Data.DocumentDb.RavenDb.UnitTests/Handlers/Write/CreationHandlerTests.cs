@@ -43,8 +43,8 @@ public class CreationHandlerTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(created.Identifier, Is.EqualTo(identifier));
-            Assert.That(entity.Id, Is.EqualTo(identifier.ToString()));
-            session.Verify(t => t.StoreAsync(entity, String.Empty, identifier.ToString(), It.IsAny<CancellationToken>()), Times.Once);
+            Assert.That(entity.Id, Is.EqualTo($"GuidDocuments/{identifier}"));
+            session.Verify(t => t.StoreAsync(entity, String.Empty, $"GuidDocuments/{identifier}", It.IsAny<CancellationToken>()), Times.Once);
         }
     }
 
@@ -61,7 +61,7 @@ public class CreationHandlerTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(documents.Keys, Is.EquivalentTo(new[] { identifier.ToString() }));
+            Assert.That(documents.Keys, Is.EquivalentTo(new[] { $"GuidDocuments/{identifier}" }));
             Assert.That(found?.Identifier, Is.EqualTo(identifier));
         }
     }
@@ -78,7 +78,7 @@ public class CreationHandlerTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(documents.Keys, Is.EquivalentTo(new[] { "42" }));
+            Assert.That(documents.Keys, Is.EquivalentTo(new[] { "Int32Documents/42" }));
             Assert.That(found?.Identifier, Is.EqualTo(42));
         }
     }

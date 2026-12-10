@@ -49,7 +49,10 @@ public static class DocumentModelExtensions
         if (id is TIdentifier identifier)
             return identifier;
 
-        return ToIdentifier<TIdentifier>(id);
+        var prefix = GetDocumentIdPrefix(typeof(TDocument), conventions);
+        var text = ! IdentifierConverter.IsText(typeof(TIdentifier)) && id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? id[prefix.Length..] : id;
+
+        return ToIdentifier<TIdentifier>(text);
     }
 
     public static void SetDocumentId<TDocument, TIdentifier>(this TDocument document, TIdentifier? identifier) where TIdentifier : IEquatable<TIdentifier>
@@ -68,7 +71,7 @@ public static class DocumentModelExtensions
 
         var property = GetIdentifierProperty(typeof(TDocument), conventions);
 
-        property.SetValue(document, identifier.ToDocumentId());
+        property.SetValue(document, identifier.ToDocumentId(typeof(TDocument), conventions));
     }
 
     public static void ThrowIfSessionMismatch(this Type type, IAsyncDocumentSession session)
@@ -85,12 +88,22 @@ public static class DocumentModelExtensions
             ThrowIfDatabaseMismatch(type, database, session);
     }
 
-    public static String ToDocumentId<TIdentifier>(this TIdentifier? identifier) where TIdentifier : IEquatable<TIdentifier>
+    public static String ToDocumentId<TIdentifier>(this TIdentifier? identifier, Type documentType) where TIdentifier : IEquatable<TIdentifier>
     {
+        return ToDocumentId(identifier, documentType, DefaultConventions);
+    }
+
+    public static String ToDocumentId<TIdentifier>(this TIdentifier? identifier, Type documentType, DocumentConventions conventions) where TIdentifier : IEquatable<TIdentifier>
+    {
+        ArgumentNullException.ThrowIfNull(documentType);
+        ArgumentNullException.ThrowIfNull(conventions);
+
         if (identifier is null)
             throw new ArgumentNullException(nameof(identifier));
 
-        return IdentifierConverter.ToText(identifier);
+        var text = IdentifierConverter.ToText(identifier);
+
+        return IdentifierConverter.IsText(identifier.GetType()) ? text : GetDocumentIdPrefix(documentType, conventions) + text;
     }
 
     public static DocumentConventions UseCollectionAttributes(this DocumentConventions conventions)
@@ -102,6 +115,13 @@ public static class DocumentModelExtensions
         conventions.FindCollectionName = type => FindCollectionName(type, fallback);
 
         return conventions;
+    }
+
+    internal static String GetDocumentIdPrefix(Type documentType, DocumentConventions conventions)
+    {
+        var collection = GetCollectionAttribute(documentType)?.Name ?? conventions.GetCollectionName(documentType);
+
+        return conventions.TransformTypeCollectionNameToDocumentIdPrefix(collection) + conventions.IdentityPartsSeparator;
     }
 
     private static String FindCollectionName(Type type, Func<Type, String> fallback)

@@ -2,6 +2,7 @@ using Raven.Client.Documents.Session;
 using YuckQi.Data.DocumentDb.RavenDb.Extensions;
 using YuckQi.Data.DocumentDb.RavenDb.Handlers.Read.Options;
 using YuckQi.Data.DocumentDb.RavenDb.Internal;
+using YuckQi.Data.DocumentDb.RavenDb.Internal.Extensions;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Handlers.Read.Abstract;
 using YuckQi.Data.Sorting;
@@ -49,7 +50,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
 
         var query = CreatePageQuery(parameters, page, sort, scope);
         var documents = await query.ToListAsync(cancellationToken);
-        var entities = MapToEntityCollection(documents);
+        var entities = MapToEntityCollection(ToResults(documents, scope));
 
         return entities;
     }
@@ -67,7 +68,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
 
         var query = CreatePageQuery(parameters, page, sort, scope).Statistics(out var statistics);
         var documents = await query.ToListAsync(cancellationToken);
-        var entities = MapToEntityCollection(documents);
+        var entities = MapToEntityCollection(ToResults(documents, scope));
 
         return new Page<TDomainEntity>(entities, ToTotalCount(statistics.TotalResults), page.PageNumber, page.PageSize);
     }
@@ -95,6 +96,11 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
             return query;
 
         return query.WaitForNonStaleResults(_options.WaitForNonStaleResultsTimeout);
+    }
+
+    private IEnumerable<TDocument> ToResults(IEnumerable<TDocument> documents, IAsyncDocumentSession scope)
+    {
+        return typeof(TDomainEntity).IsAssignableFrom(typeof(TDocument)) ? scope.ToUntracked(documents) : documents;
     }
 
     private static Int32 ToTotalCount(Int64 total)

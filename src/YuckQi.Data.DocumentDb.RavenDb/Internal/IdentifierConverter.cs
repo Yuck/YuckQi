@@ -12,6 +12,11 @@ internal sealed class IdentifierConverter
 
     private readonly ConcurrentDictionary<Type, PropertyInfo?> _wrappedProperties = new ();
 
+    public Boolean IsText(Type type)
+    {
+        return IsText(Nullable.GetUnderlyingType(type) ?? type, 0);
+    }
+
     public Object? ToIdentifier(String id, Type type)
     {
         return ToIdentifier(id, Nullable.GetUnderlyingType(type) ?? type, 0);
@@ -57,6 +62,18 @@ internal sealed class IdentifierConverter
     private static Boolean IsIdentifierState(PropertyInfo property, Type type)
     {
         return property.Name == nameof(IIdentifier.HasValue) && typeof(IIdentifier).IsAssignableFrom(type);
+    }
+
+    private Boolean IsText(Type type, Int32 depth)
+    {
+        if (type == typeof(String))
+            return true;
+        if (TypeDescriptor.GetConverter(type).CanConvertFrom(typeof(String)))
+            return false;
+
+        var property = depth < MaximumDepth ? GetWrappedProperty(type) : null;
+
+        return property is not null && IsText(Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType, depth + 1);
     }
 
     private Object? ToIdentifier(String id, Type type, Int32 depth)

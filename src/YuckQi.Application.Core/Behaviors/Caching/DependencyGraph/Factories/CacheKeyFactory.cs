@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
+using YuckQi.Application.Core.Behaviors.Caching.Internal;
 
 namespace YuckQi.Application.Core.Behaviors.Caching.DependencyGraph.Factories;
 
@@ -17,6 +18,8 @@ public static class CacheKeyFactory
     public const Char ParameterSeparator = ';';
 
     internal const Char GenerationSeparator = '#';
+
+    private static readonly CacheKeyValueFormatter Formatter = new ();
 
     private static readonly SearchValues<Char> ReservedCharacters = SearchValues.Create([EscapeCharacter, IdentifierSeparator, ParameterAssignment, ParameterSeparator, GenerationSeparator]);
 
@@ -38,7 +41,7 @@ public static class CacheKeyFactory
         ArgumentNullException.ThrowIfNull(identifier);
         ArgumentNullException.ThrowIfNull(parameters);
 
-        var identifierText = Format(identifier);
+        var identifierText = Formatter.Format(identifier);
         ArgumentException.ThrowIfNullOrWhiteSpace(identifierText, nameof(identifier));
 
         var sorted = new SortedDictionary<String, String>(StringComparer.Ordinal);
@@ -47,7 +50,7 @@ public static class CacheKeyFactory
             ArgumentException.ThrowIfNullOrWhiteSpace(name, nameof(parameters));
             ArgumentNullException.ThrowIfNull(value, nameof(parameters));
 
-            var valueText = Format(value);
+            var valueText = Formatter.Format(value);
             ArgumentException.ThrowIfNullOrWhiteSpace(valueText, nameof(parameters));
 
             if (! sorted.TryAdd(name, valueText))
@@ -125,20 +128,6 @@ public static class CacheKeyFactory
         }
 
         return builder.ToString();
-    }
-
-    private static String Format(Object value)
-    {
-        return value switch
-        {
-            DateOnly date => date.ToString("O", CultureInfo.InvariantCulture),
-            DateTime dateTime => dateTime.ToString("O", CultureInfo.InvariantCulture),
-            DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("O", CultureInfo.InvariantCulture),
-            String text => text,
-            TimeOnly time => time.ToString("O", CultureInfo.InvariantCulture),
-            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
-            _ => value.ToString() ?? String.Empty
-        };
     }
 
     private static Boolean TryDecode(String text, [NotNullWhen(true)] out String? decoded)

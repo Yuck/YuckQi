@@ -17,6 +17,21 @@ internal static class DbContextExtensions
         return records;
     }
 
+    public static TRecord? ToUntracked<TRecord>(this DbContext context, TRecord? record) where TRecord : class
+    {
+        if (record is null)
+            return null;
+
+        var entry = context.Entry(record);
+
+        return entry.State == EntityState.Detached ? record : (TRecord) entry.ToUntrackedCopy();
+    }
+
+    public static List<TRecord> ToUntracked<TRecord>(this DbContext context, List<TRecord> records) where TRecord : class
+    {
+        return records.Select(t => ToUntracked(context, t) ?? t).ToList();
+    }
+
     private static Boolean HasKey<TRecord>(this DbContext context)
     {
         return context.Model.FindEntityType(typeof(TRecord))?.FindPrimaryKey() is not null;

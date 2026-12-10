@@ -129,6 +129,31 @@ public class RetrievalHandlerTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => handler.GetList(session.Object, CancellationToken.None));
     }
 
+    [Test]
+    public async Task GetAsync_ById_ReturnsCopyOfTrackedDocument()
+    {
+        using var store = new OfflineDocumentStore("Default");
+        using var session = store.OpenAsyncSession();
+        var stored = new SurLaTableDocument { Identifier = "surlatables/1-A", Name = "ABC", Tags = ["a"] };
+
+        await session.StoreAsync(stored, "surlatables/1-A", CancellationToken.None);
+
+        var found = await new RetrievalHandler<SurLaTableDocument, String, IAsyncDocumentSession>().Get("surlatables/1-A", session, CancellationToken.None) ?? throw new AssertionException("Document not found.");
+
+        found.Name = "changed";
+        found.Tags.Add("b");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(found, Is.Not.SameAs(stored));
+            Assert.That(found.Identifier, Is.EqualTo("surlatables/1-A"));
+            Assert.That(stored.Name, Is.EqualTo("ABC"));
+            Assert.That(stored.Tags, Is.EqualTo(new[] { "a" }));
+            Assert.That(session.Advanced.IsLoaded("surlatables/1-A"), Is.True);
+            Assert.That(session.Advanced.NumberOfRequests, Is.Zero);
+        }
+    }
+
     private static Mock<IAsyncDocumentQuery<SurLaTableDocument>> CreateQuery()
     {
         var query = new Mock<IAsyncDocumentQuery<SurLaTableDocument>>(MockBehavior.Strict);
@@ -161,6 +186,8 @@ public class RetrievalHandlerTests
     public record SurLaTableDocument : DomainEntityBase<String>
     {
         public String? Name { get; set; }
+
+        public List<String> Tags { get; set; } = [];
     }
 
     [Collection("Widgets")]

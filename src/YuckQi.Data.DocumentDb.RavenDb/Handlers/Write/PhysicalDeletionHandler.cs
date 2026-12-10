@@ -23,7 +23,7 @@ public class PhysicalDeletionHandler<TDomainEntity, TIdentifier, TScope, TDocume
 
         typeof(TDocument).ThrowIfSessionMismatch(scope);
 
-        var id = entity.Identifier.ToDocumentId();
+        var id = entity.Identifier.ToDocumentId(typeof(TDocument), scope.Advanced.DocumentStore.Conventions);
         if (! await scope.Advanced.ExistsAsync(id, cancellationToken))
             return false;
 

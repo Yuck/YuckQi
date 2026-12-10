@@ -34,7 +34,7 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
             return list;
 
         var documents = MapToDocuments(list);
-        var ids = list.Select(t => t.Identifier.ToDocumentId()).ToList();
+        var ids = list.Select(t => t.Identifier.ToDocumentId(typeof(TDocument), scope.Advanced.DocumentStore.Conventions)).ToList();
         var distinct = new HashSet<String>(StringComparer.OrdinalIgnoreCase);
 
         for (var i = 0; i < list.Count; i++)
@@ -76,7 +76,7 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
         typeof(TDocument).ThrowIfSessionMismatch(scope);
 
         var document = MapToData(entity) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entity to {typeof(TDocument).Name} document.");
-        var target = await scope.LoadAsync<TDocument>(entity.Identifier.ToDocumentId(), cancellationToken);
+        var target = await scope.LoadAsync<TDocument>(entity.Identifier.ToDocumentId(typeof(TDocument), scope.Advanced.DocumentStore.Conventions), cancellationToken);
         if (target is null)
             return false;
 
@@ -104,7 +104,7 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
 
         ThrowIfTracked(entity, document, target, scope);
 
-        var id = entity.Identifier.ToDocumentId();
+        var id = entity.Identifier.ToDocumentId(typeof(TDocument), scope.Advanced.DocumentStore.Conventions);
         var metadata = scope.Advanced.GetMetadataFor(target).ToList();
         var changeVector = scope.Advanced.GetChangeVectorFor(target) ?? String.Empty;
 

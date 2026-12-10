@@ -2,7 +2,7 @@ using Raven.Client.Documents.Session;
 
 namespace YuckQi.Data.DocumentDb.RavenDb.Internal;
 
-internal sealed record DocumentField(String Name, OrderingType Ordering)
+internal sealed record DocumentField(String Name, OrderingType Ordering, String? IdentifierPrefix = null)
 {
     public const String IdentifierName = "id()";
 
@@ -15,6 +15,8 @@ internal sealed record DocumentField(String Name, OrderingType Ordering)
         if (! IsIdentifier || value is null)
             return value;
 
-        return Converter.ToText(value);
+        var text = Converter.ToText(value);
+
+        return Converter.IsText(value.GetType()) ? text : IdentifierPrefix + text;
     }
 }

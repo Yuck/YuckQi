@@ -53,6 +53,7 @@ Pipeline behaviors are organized by purpose in subfolders and namespaces:
 
 Upgrading to 10.6.0:
 
+- `CacheKeyFactory.Create` formats collections, tuples, records, anonymous types, and classes and structs without their own `ToString()` by the values they hold. They used to become their type name, such as `System.Int32[]`, or go through the culture-sensitive `ToString()` of a record, so requests with different lists shared a key and were served each other's responses. Such a value without public properties now throws `ArgumentException`. Keys with these values are spelled differently, so entries cached before are not read.
 - Invalidating a key with an identifier invalidates every key with that resource and identifier, whatever its parameters. `order:42;customer=7` used to leave `order:42` cached, and the other way round. A cached read of a key with parameters reads one more token, see *Generations*, so its entries from earlier versions are not read.
 - The invalidation behaviors finish invalidating after the request's token is canceled. The distributed one used to stop and throw `OperationCanceledException`, which left stale entries and reported a completed command as failed.
 - `DistributedCachingBehaviorOptions.CacheDuration` is one hour by default. It used to be `null`, so entries orphaned by an invalidation stayed in the distributed cache forever. Set it to `null` to keep entries without an expiration.
@@ -127,6 +128,7 @@ CacheKeyFactory.Create("order", orderId, ("customer", customerId));
 - `%`, `:`, `;`, `=` and `#` inside a segment are percent-escaped with uppercase digits (`%25`, `%3A`, `%3B`, `%3D`, `%23`), so any identifier or parameter value round-trips through `Create` and `TryParse`: `Create("order", "A;region=eu")` is `order:A%3Bregion%3Deu`.
 - Identifiers and parameter values are formatted with `CultureInfo.InvariantCulture` (`IFormattable`), and dates and times with the round-trip `"O"` format, so `1.5m` is always `1.5`.
 - Parameters are sorted by name (ordinal), so the order they are passed in does not matter. A name may appear once.
+- Other values are formatted by what they hold. A collection becomes `["1","2"]` and a tuple `("1","a")`, with each element formatted the same way and quoted. A record, an anonymous type, or a class or struct that doesn't override `ToString()` becomes its public properties in name order, such as `{Ids=..., Minimum="1.5"}`. A type with its own `ToString()` uses it as it is. A value with no public properties and no `ToString()` of its own, or nested more than 16 levels deep, throws `ArgumentException`. Collections are formatted in the order they enumerate, so two sets or dictionaries that hold the same items in another order make different keys, and miss each other's entries.
 
 `TryParse` only accepts keys in that form; anything else (for example a hand-written `discount:50%`) is cached and invalidated as an opaque key, without dependency expansion.
 

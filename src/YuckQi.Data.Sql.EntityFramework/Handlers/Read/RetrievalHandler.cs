@@ -20,7 +20,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapp
         ArgumentNullException.ThrowIfNull(scope);
 
         var record = scope.Set<TRecord>().Find(_keyValueConverter.GetKeyValues<TRecord>(scope, identifier));
-        var entity = MapToEntity(scope.ExceptDeleted(record));
+        var entity = MapToEntity(ToResult(scope, scope.ExceptDeleted(record)));
 
         return entity;
     }
@@ -30,7 +30,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapp
         ArgumentNullException.ThrowIfNull(scope);
 
         var record = await scope.Set<TRecord>().FindAsync(_keyValueConverter.GetKeyValues<TRecord>(scope, identifier), cancellationToken);
-        var entity = MapToEntity(scope.ExceptDeleted(record));
+        var entity = MapToEntity(ToResult(scope, scope.ExceptDeleted(record)));
 
         return entity;
     }
@@ -41,7 +41,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapp
 
         var predicate = parameters.ToPredicate<TRecord>(scope.Model);
         var record = scope.Set<TRecord>().AsQueryable().Where(predicate).SingleOrDefault();
-        var entity = MapToEntity(scope.ExceptDeleted(record));
+        var entity = MapToEntity(ToResult(scope, scope.ExceptDeleted(record)));
 
         return entity;
     }
@@ -52,7 +52,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapp
 
         var predicate = parameters.ToPredicate<TRecord>(scope.Model);
         var record = await scope.Set<TRecord>().AsQueryable().Where(predicate).SingleOrDefaultAsync(cancellationToken);
-        var entity = MapToEntity(scope.ExceptDeleted(record));
+        var entity = MapToEntity(ToResult(scope, scope.ExceptDeleted(record)));
 
         return entity;
     }
@@ -63,7 +63,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapp
 
         var predicate = parameters.ToPredicate<TRecord>(scope.Model);
         var records = scope.Set<TRecord>().AsQueryable().Where(predicate).ToList();
-        var entities = MapToEntityCollection(scope.ExceptDeleted(records));
+        var entities = MapToEntityCollection(ToResults(scope, scope.ExceptDeleted(records)));
 
         return entities;
     }
@@ -74,8 +74,18 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapp
 
         var predicate = parameters.ToPredicate<TRecord>(scope.Model);
         var records = await scope.Set<TRecord>().AsQueryable().Where(predicate).ToListAsync(cancellationToken);
-        var entities = MapToEntityCollection(scope.ExceptDeleted(records));
+        var entities = MapToEntityCollection(ToResults(scope, scope.ExceptDeleted(records)));
 
         return entities;
+    }
+
+    private TRecord? ToResult(DbContext context, TRecord? record)
+    {
+        return record is TDomainEntity ? context.ToUntracked(record) : record;
+    }
+
+    private List<TRecord> ToResults(DbContext context, List<TRecord> records)
+    {
+        return typeof(TDomainEntity).IsAssignableFrom(typeof(TRecord)) ? context.ToUntracked(records) : records;
     }
 }
