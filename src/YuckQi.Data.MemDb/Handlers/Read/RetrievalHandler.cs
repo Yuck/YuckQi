@@ -11,47 +11,57 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope>(ConcurrentDict
 {
     private readonly StringComparison _containsComparison = Enum.IsDefined(containsComparison) ? containsComparison : throw new ArgumentOutOfRangeException(nameof(containsComparison));
 
+    private readonly ObjectCopier _copier = new();
+
+    private readonly ConcurrentDictionary<TIdentifier, TDomainEntity> _entities = entities ?? throw new ArgumentNullException(nameof(entities));
+
     public RetrievalHandler(ConcurrentDictionary<TIdentifier, TDomainEntity> entities) : this(entities, StringComparison.OrdinalIgnoreCase) { }
 
     protected override TDomainEntity? DoGet(TIdentifier identifier, TScope? scope)
     {
-        if (! entities.TryGetValue(identifier, out var entity))
+        if (! _entities.TryGetValue(identifier, out var entity))
             return default;
 
-        return ObjectCopier.Copy(entity);
+        return _copier.Copy(entity);
     }
 
     protected override Task<TDomainEntity?> DoGet(TIdentifier identifier, TScope? scope, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         return Task.FromResult(DoGet(identifier, scope));
     }
 
     protected override TDomainEntity? DoGet(IReadOnlyCollection<FilterCriteria> parameters, TScope? scope)
     {
         var predicate = parameters.ToPredicate<TDomainEntity>(_containsComparison);
-        var entity = entities.Values.SingleOrDefault(predicate);
+        var entity = _entities.Values.SingleOrDefault(predicate);
 
-        return ObjectCopier.Copy(entity);
+        return _copier.Copy(entity);
     }
 
     protected override Task<TDomainEntity?> DoGet(IReadOnlyCollection<FilterCriteria> parameters, TScope? scope, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         return Task.FromResult(DoGet(parameters, scope));
     }
 
     protected override IReadOnlyCollection<TDomainEntity> DoGetList(IReadOnlyCollection<FilterCriteria>? parameters, TScope? scope)
     {
-        var values = entities.Values;
+        var values = _entities.Values;
         if (parameters is null)
-            return [.. values.Select(t => ObjectCopier.Copy(t))];
+            return [.. values.Select(t => _copier.Copy(t))];
 
         var predicate = parameters.ToPredicate<TDomainEntity>(_containsComparison);
 
-        return [.. values.Where(predicate).Select(t => ObjectCopier.Copy(t))];
+        return [.. values.Where(predicate).Select(t => _copier.Copy(t))];
     }
 
     protected override Task<IReadOnlyCollection<TDomainEntity>> DoGetList(IReadOnlyCollection<FilterCriteria>? parameters, TScope? scope, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         return Task.FromResult(DoGetList(parameters, scope));
     }
 }

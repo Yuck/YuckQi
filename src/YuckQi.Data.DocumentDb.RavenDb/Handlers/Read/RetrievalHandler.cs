@@ -1,6 +1,7 @@
 using Raven.Client.Documents.Session;
 using YuckQi.Data.DocumentDb.RavenDb.Extensions;
 using YuckQi.Data.DocumentDb.RavenDb.Handlers.Read.Options;
+using YuckQi.Data.DocumentDb.RavenDb.Internal.Extensions;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Handlers.Read.Abstract;
 using YuckQi.Domain.Entities.Abstract.Interfaces;
@@ -27,9 +28,9 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
 
         typeof(TDocument).ThrowIfSessionMismatch(scope);
 
-        var id = identifier.ToDocumentId();
+        var id = identifier.ToDocumentId(typeof(TDocument), scope.Advanced.DocumentStore.Conventions);
         var document = await scope.LoadAsync<TDocument>(id, cancellationToken);
-        var entity = MapToEntity(document);
+        var entity = MapToEntity(ToResult(document, scope));
 
         return entity;
     }
@@ -47,7 +48,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
 
         var query = CreateQuery(parameters, scope);
         var document = await query.SingleOrDefaultAsync(cancellationToken);
-        var entity = MapToEntity(document);
+        var entity = MapToEntity(ToResult(document, scope));
 
         return entity;
     }
@@ -65,7 +66,7 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
 
         var query = CreateQuery(parameters, scope);
         var documents = await query.ToListAsync(cancellationToken);
-        var entities = MapToEntityCollection(documents);
+        var entities = MapToEntityCollection(ToResults(documents, scope));
 
         return entities;
     }
@@ -79,5 +80,15 @@ public class RetrievalHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMa
             return query;
 
         return query.WaitForNonStaleResults(_options.WaitForNonStaleResultsTimeout);
+    }
+
+    private TDocument? ToResult(TDocument? document, IAsyncDocumentSession scope)
+    {
+        return document is TDomainEntity ? scope.ToUntracked(document) : document;
+    }
+
+    private IEnumerable<TDocument> ToResults(IEnumerable<TDocument> documents, IAsyncDocumentSession scope)
+    {
+        return typeof(TDomainEntity).IsAssignableFrom(typeof(TDocument)) ? scope.ToUntracked(documents) : documents;
     }
 }

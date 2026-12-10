@@ -329,6 +329,88 @@ public class FilterTranslationTests
         Assert.That(ids, Is.EqualTo(new[] { 1, 2 }));
     }
 
+    [Test]
+    [SetCulture("de-DE")]
+    public void Contains_WithDecimalUnderOtherCulture_FormatsValueInvariantly()
+    {
+        using var context = CreateContext(nameof(Contains_WithDecimalUnderOtherCulture_FormatsValueInvariantly));
+
+        context.Shipments.Add(new ShipmentRecord { Id = 4, Url = "https://example/v1.5" });
+        context.SaveChanges();
+
+        Assert.That(GetIds(context, new FilterCriteria("Url", FilterOperation.Contains, 1.5m)), Is.EqualTo(new[] { 4 }));
+    }
+
+    [TestCase(FilterOperation.GreaterThan, new[] { 3 })]
+    [TestCase(FilterOperation.GreaterThanOrEqual, new[] { 2, 3 })]
+    [TestCase(FilterOperation.LessThan, new[] { 1 })]
+    [TestCase(FilterOperation.LessThanOrEqual, new[] { 1, 2 })]
+    public void Range_WithString_ComparesText(FilterOperation operation, Int32[] expected)
+    {
+        using var context = CreateContext($"{nameof(Range_WithString_ComparesText)}_{operation}");
+
+        Assert.That(GetIds(context, new FilterCriteria("Url", operation, "https://second.example")), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void Range_WithNullForString_ReturnsNothing()
+    {
+        using var context = CreateContext(nameof(Range_WithNullForString_ReturnsNothing));
+
+        Assert.That(GetIds(context, new FilterCriteria("Url", FilterOperation.GreaterThan, null)), Is.Empty);
+    }
+
+    [Test]
+    public void Range_WithBoolean_ThrowsArgumentException()
+    {
+        using var context = CreateContext(nameof(Range_WithBoolean_ThrowsArgumentException));
+
+        var exception = Assert.Throws<ArgumentException>(() => GetIds(context, new FilterCriteria("IsFragile", FilterOperation.GreaterThan, false)));
+
+        Assert.That(exception?.Message, Does.Contain("IsFragile").And.Contain(nameof(Boolean)));
+    }
+
+    [TestCase(DateTimeKind.Unspecified)]
+    [TestCase(DateTimeKind.Utc)]
+    public void Range_WithDateTimeForDateTimeOffset_ComparesUtc(DateTimeKind kind)
+    {
+        using var context = CreateContext($"{nameof(Range_WithDateTimeForDateTimeOffset_ComparesUtc)}_{kind}");
+
+        Assert.That(GetIds(context, new FilterCriteria("DispatchMoment", FilterOperation.GreaterThanOrEqual, new DateTime(2026, 2, 1, 12, 0, 0, kind))), Is.EqualTo(new[] { 2, 3 }));
+    }
+
+    [Test]
+    public void Equal_WithLocalDateTimeForDateTimeOffset_ComparesInstant()
+    {
+        using var context = CreateContext(nameof(Equal_WithLocalDateTimeForDateTimeOffset_ComparesInstant));
+
+        Assert.That(GetIds(context, new FilterCriteria("DispatchMoment", new DateTime(2026, 2, 1, 12, 0, 0, DateTimeKind.Utc).ToLocalTime())), Is.EqualTo(new[] { 2 }));
+    }
+
+    [Test]
+    public void Equal_WithDateOnlyForDateTime_ComparesMidnight()
+    {
+        using var context = CreateContext(nameof(Equal_WithDateOnlyForDateTime_ComparesMidnight));
+
+        Assert.That(GetIds(context, new FilterCriteria("DueMoment", new DateOnly(2026, 2, 1))), Is.EqualTo(new[] { 2 }));
+    }
+
+    [Test]
+    public void Equal_WithMidnightDateTimeForDateOnly_ReturnsMatch()
+    {
+        using var context = CreateContext(nameof(Equal_WithMidnightDateTimeForDateOnly_ReturnsMatch));
+
+        Assert.That(GetIds(context, new FilterCriteria("DispatchDay", new DateTime(2026, 2, 1))), Is.EqualTo(new[] { 2 }));
+    }
+
+    [Test]
+    public void Equal_WithTimeOfDayForDateOnly_ThrowsArgumentException()
+    {
+        using var context = CreateContext(nameof(Equal_WithTimeOfDayForDateOnly_ThrowsArgumentException));
+
+        Assert.Throws<ArgumentException>(() => GetIds(context, new FilterCriteria("DispatchDay", new DateTime(2026, 2, 1, 8, 0, 0))));
+    }
+
     private static TestDbContext CreateContext(String name, QueryExpressionRecorder? recorder = null)
     {
         var builder = new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase(name);
@@ -337,9 +419,9 @@ public class FilterTranslationTests
 
         var context = new TestDbContext(builder.Options);
 
-        context.Shipments.Add(new ShipmentRecord { Id = 1, DispatchDay = new DateOnly(2026, 1, 1), Priority = 5, ReportedState = ShipmentState.Pending, State = ShipmentState.Pending, TrackingCode = FirstCode, Url = "https://first.example", URL = "HTTPS://FIRST.EXAMPLE" });
-        context.Shipments.Add(new ShipmentRecord { Id = 2, DispatchDay = new DateOnly(2026, 2, 1), PreviousState = ShipmentState.Pending, Priority = 7, ReportedState = ShipmentState.Shipped, State = ShipmentState.Shipped, TrackingCode = SecondCode, Url = "https://second.example", URL = "HTTPS://SECOND.EXAMPLE" });
-        context.Shipments.Add(new ShipmentRecord { Id = 3, DispatchDay = new DateOnly(2026, 3, 1), PreviousState = ShipmentState.Shipped, ReportedState = ShipmentState.Delivered, State = ShipmentState.Delivered, TrackingCode = Guid.NewGuid(), Url = "https://third.example", URL = "HTTPS://THIRD.EXAMPLE" });
+        context.Shipments.Add(new ShipmentRecord { Id = 1, DispatchDay = new DateOnly(2026, 1, 1), DispatchMoment = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero), DueMoment = new DateTime(2026, 1, 1), Priority = 5, ReportedState = ShipmentState.Pending, State = ShipmentState.Pending, TrackingCode = FirstCode, Url = "https://first.example", URL = "HTTPS://FIRST.EXAMPLE" });
+        context.Shipments.Add(new ShipmentRecord { Id = 2, DispatchDay = new DateOnly(2026, 2, 1), DispatchMoment = new DateTimeOffset(2026, 2, 1, 12, 0, 0, TimeSpan.Zero), DueMoment = new DateTime(2026, 2, 1), PreviousState = ShipmentState.Pending, Priority = 7, ReportedState = ShipmentState.Shipped, State = ShipmentState.Shipped, TrackingCode = SecondCode, Url = "https://second.example", URL = "HTTPS://SECOND.EXAMPLE" });
+        context.Shipments.Add(new ShipmentRecord { Id = 3, DispatchDay = new DateOnly(2026, 3, 1), DispatchMoment = new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero), DueMoment = new DateTime(2026, 3, 1), PreviousState = ShipmentState.Shipped, ReportedState = ShipmentState.Delivered, State = ShipmentState.Delivered, TrackingCode = Guid.NewGuid(), Url = "https://third.example", URL = "HTTPS://THIRD.EXAMPLE" });
         context.SaveChanges();
         context.ChangeTracker.Clear();
 

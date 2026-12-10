@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using YuckQi.Domain.Entities.Abstract.Interfaces;
 
 namespace YuckQi.Domain.Entities.Extensions;
 
@@ -8,6 +9,10 @@ public static class IdentifierExtensions
     {
         if (identifier is null)
             return false;
+        if (identifier is IIdentifier value)
+            return value.HasValue;
+        if (identifier is String text)
+            return text.Length > 0;
 
         return ! EqualityComparer<TIdentifier>.Default.Equals(identifier, default);
     }

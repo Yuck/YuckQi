@@ -11,13 +11,42 @@ using YuckQi.Domain.ValueObjects.Extensions;
 
 namespace YuckQi.Data.Sql.Dapper.Oracle;
 
-public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Preserve) : ISqlGenerator
+public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Preserve) : ISqlGenerator<TRecord>
 {
+    private const Int32 MaximumInValues = 1000;
+
+    private static readonly DbTypeMap DefaultDbTypeMap = new(new Dictionary<Type, DbType>
+    {
+        { typeof(Boolean), DbType.Int16 },
+        { typeof(Byte), DbType.Byte },
+        { typeof(Byte[]), DbType.Binary },
+        { typeof(DateOnly), DbType.Date },
+        { typeof(DateTime), DbType.DateTime },
+        { typeof(DateTimeOffset), DbType.DateTimeOffset },
+        { typeof(Decimal), DbType.Decimal },
+        { typeof(Double), DbType.Double },
+        { typeof(Guid), DbType.Binary },
+        { typeof(Int16), DbType.Int16 },
+        { typeof(Int32), DbType.Int32 },
+        { typeof(Int64), DbType.Int64 },
+        { typeof(SByte), DbType.Int16 },
+        { typeof(Single), DbType.Single },
+        { typeof(String), DbType.AnsiString },
+        { typeof(UInt16), DbType.Int32 },
+        { typeof(UInt32), DbType.Int64 },
+        { typeof(UInt64), DbType.Decimal }
+    });
+
+    private static readonly FilterParameterNames ParameterNames = new();
     private readonly RecordSchema<TRecord> _schema = RecordSchema<TRecord>.Default;
 
-    public IReadOnlyDictionary<Type, DbType> DbTypeMap => DbTypes.Default;
+    public AffectedRowsRetrieval AffectedRowsRetrieval => AffectedRowsRetrieval.CommandResult;
+
+    public DbTypeMap DbTypeMap => DefaultDbTypeMap;
 
     public GeneratedKeyRetrieval GeneratedKeyRetrieval => GeneratedKeyRetrieval.OutputParameter;
+
+    public Int32? ParameterLimit => null;
 
     public ParameterNaming ParameterNaming => ParameterNaming.Ordinal;
 
@@ -163,10 +192,18 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
             return BuildInSql(column, criteria.GetInValues(), index);
 
         var comparison = BuildComparison(criteria.Value, criteria.Operation);
-        var parameter = criteria.Value is not null ? BuildParameterSql(FilterParameterNames.ForCriterion(index)) : "null";
+        var parameter = criteria.Value is not null ? BuildParameterSql(ParameterNames.ForCriterion(index)) : "null";
 
         if (criteria.Operation == FilterOperation.Contains)
             return $"(lower({column}) {comparison} lower({parameter}) escape '\\')";
+
+        if (criteria is { Operation: FilterOperation.Equal, Value: "" })
+            return $"({column} {comparison} {parameter} or {column} is null)";
+        if (criteria is { Operation: FilterOperation.NotEqual, Value: "" })
+            return $"({column} {comparison} {parameter} or {column} is not null)";
+
+        if (criteria is { Operation: FilterOperation.NotEqual, Value: not null } && ! _schema.IsRequired(_schema.GetProperty(criteria.FieldName)))
+            return $"({column} {comparison} {parameter} or {column} is null)";
 
         return $"({column} {comparison} {parameter})";
     }
@@ -178,16 +215,17 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
 
     private static String BuildInSql(String column, IReadOnlyList<Object?> values, Int32 index)
     {
-        var parameters = values.Select((value, i) => value is not null ? BuildParameterSql(FilterParameterNames.ForElement(index, i)) : null).OfType<String>().ToArray();
-        var set = parameters.Length != 0 ? String.Join(",", parameters) : "null";
+        var parameters = values.Select((value, i) => value is not null ? BuildParameterSql(ParameterNames.ForElement(index, i)) : null).OfType<String>().ToArray();
+        var sets = parameters.Length != 0 ? parameters.Chunk(MaximumInValues).Select(t => String.Join(",", t)) : ["null"];
+        var filter = String.Join(" or ", sets.Select(t => $"{column} in ({t})"));
 
-        if (parameters.Length == values.Count)
-            return $"({column} in ({set}))";
+        if (values.All(t => t is not (null or "")))
+            return $"({filter})";
 
         if (parameters.Length == 0)
             return $"({column} is null)";
 
-        return $"({column} in ({set}) or {column} is null)";
+        return $"({filter} or {column} is null)";
     }
 
     private String BuildKeyWhereSql()
@@ -201,22 +239,33 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
         return $"where {filter}";
     }
 
-    private String BuildOrderSql(IEnumerable<SortCriteria> sort)
+    private String BuildOrderSql(IReadOnlyCollection<SortCriteria> sort)
     {
-        var sorting = String.Join(", ", sort.Select(t => $"{BuildColumnSql(t.Expression)}{(t.Order == SortOrder.Descending ? " desc" : String.Empty)}"));
-        if (! String.IsNullOrWhiteSpace(sorting))
-            return $"order by {sorting}";
+        var sorted = sort.Select(t => _schema.GetProperty(t.Expression)).ToHashSet();
+        var keys = _schema.KeyProperties.Where(t => ! sorted.Contains(t)).Select(BuildColumnSql);
+        var columns = String.Join(", ", sort.Select(BuildSortSql).Concat(keys));
+        if (String.IsNullOrWhiteSpace(columns))
+            return String.Empty;
 
-        var keys = String.Join(", ", _schema.KeyProperties.Select(t => QuoteIdentifier(_schema.GetColumnName(t))));
-        if (! String.IsNullOrWhiteSpace(keys))
-            return $"order by {keys}";
-
-        return String.Empty;
+        return $"order by {columns}";
     }
 
     private static String BuildParameterSql(String name)
     {
         return $":{name}";
+    }
+
+    private String BuildSortSql(SortCriteria criteria)
+    {
+        var property = _schema.GetProperty(criteria.Expression);
+        var column = BuildColumnSql(property);
+        var storesEmptyAsNull = property.PropertyType == typeof(String) && ! _schema.IsRequired(property);
+        var isNullable = storesEmptyAsNull || _schema.IsNullable(property);
+
+        if (criteria.Order == SortOrder.Descending)
+            return isNullable ? $"{column} desc nulls last" : $"{column} desc";
+
+        return isNullable ? $"{column} nulls first" : column;
     }
 
     private String BuildTableSql()

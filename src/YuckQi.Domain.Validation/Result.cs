@@ -28,6 +28,8 @@ public record Result : IResult
         return HashCode.Combine(EqualityContract, Detail.Count);
     }
 
+    public Boolean HasResultCode(ResultCode resultCode) => Detail.Any(t => t.Code?.Equals(resultCode) ?? false);
+
     private static IReadOnlyCollection<ResultDetail> CopyDetail(IReadOnlyCollection<ResultDetail>? detail)
     {
         if (detail is null)
@@ -41,6 +43,13 @@ public record Result : IResult
 
 public record Result<T> : Result, IResult<T>
 {
+    public T? Content { get; }
+
+    public Result(T? content, IReadOnlyCollection<ResultDetail>? detail = null) : base(detail)
+    {
+        Content = content;
+    }
+
     public static Result<T> Failure(ResultDetail detail)
     {
         ArgumentNullException.ThrowIfNull(detail);
@@ -60,13 +69,4 @@ public record Result<T> : Result, IResult<T>
     }
 
     public static Result<T> NotFound<TIdentifier>(TIdentifier identifier, String? message = null) where TIdentifier : IEquatable<TIdentifier> => Failure(ResultDetail.NotFound<T, TIdentifier>(identifier, message));
-
-    public T? Content { get; }
-
-    public Result(T? content, IReadOnlyCollection<ResultDetail>? detail = null) : base(detail)
-    {
-        Content = content;
-    }
-
-    public Boolean HasResultCode(ResultCode resultCode) => Detail.Any(t => t.Code?.Equals(resultCode) ?? false);
 }

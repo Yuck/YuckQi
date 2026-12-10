@@ -8,6 +8,8 @@ public interface IMapper
 
     TDestination Map<TDestination>(Object source);
 
+    Object Map<TSource>(TSource source, Type destinationType);
+
     TDestination Map<TSource, TDestination>(TSource source, TDestination destination);
 
     TDestination Map<TSource, TDestination>(TSource source);
@@ -17,6 +19,8 @@ public interface IMapper
     Object? MapOrNull(Object? source, Type sourceType, Type destinationType);
 
     TDestination? MapOrNull<TDestination>(Object? source) where TDestination : class;
+
+    Object? MapOrNull<TSource>(TSource? source, Type destinationType);
 
     TDestination MapOrNull<TSource, TDestination>(TSource? source, TDestination destination) where TSource : class where TDestination : class;
 

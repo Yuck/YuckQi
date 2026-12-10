@@ -1,8 +1,10 @@
+using System.Reflection;
 using NUnit.Framework;
 using YuckQi.Data.Sql.Dapper.Schema;
 using YuckQi.Data.Sql.Dapper.Schema.Attributes;
 using YuckQi.Data.Sql.Dapper.UnitTests.Models;
 using YuckQi.Domain.Entities.Abstract;
+using YuckQi.Domain.Entities.Abstract.Interfaces;
 using Annotations = System.ComponentModel.DataAnnotations;
 
 namespace YuckQi.Data.Sql.Dapper.UnitTests.Schema;
@@ -36,6 +38,29 @@ public class RecordSchemaKeyTests
     }
 
     [Test]
+    public void GeneratedKeyProperty_WithByteKey_IsNull()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(RecordSchema<IntegerKeyRecord<Byte>>.Default.GeneratedKeyProperty, Is.Null);
+            Assert.That(RecordSchema<IntegerKeyRecord<SByte>>.Default.GeneratedKeyProperty, Is.Null);
+            Assert.That(RecordSchema<IntegerKeyRecord<Byte>>.Default.InsertableProperties.Select(t => t.Name), Is.EqualTo(new[] { "Id", "Name" }));
+        }
+    }
+
+    [TestCase(typeof(RecordSchema<IntegerKeyRecord<UInt16>>))]
+    [TestCase(typeof(RecordSchema<IntegerKeyRecord<UInt32>>))]
+    [TestCase(typeof(RecordSchema<IntegerKeyRecord<UInt64>>))]
+    [TestCase(typeof(RecordSchema<IntegerKeyRecord<UInt64?>>))]
+    public void GeneratedKeyProperty_WithUnsignedKey_IsKey(Type schemaType)
+    {
+        var schema = schemaType.GetProperty("Default")?.GetValue(null);
+        var key = schemaType.GetProperty("GeneratedKeyProperty")?.GetValue(schema) as PropertyInfo;
+
+        Assert.That(key?.Name, Is.EqualTo("Id"));
+    }
+
+    [Test]
     public void GeneratedKeyProperty_WithRequiredIntegerKey_IsNull()
     {
         Assert.Multiple(() =>
@@ -65,6 +90,12 @@ public class RecordSchemaKeyTests
     public void GeneratedKeyProperty_WithValueObjectWrappingInteger_IsKey()
     {
         Assert.That(RecordSchema<WrappedKeyRecord>.Default.GeneratedKeyProperty?.Name, Is.EqualTo("Id"));
+    }
+
+    [Test]
+    public void GeneratedKeyProperty_WithIdentifierExposingHasValue_IsKey()
+    {
+        Assert.That(RecordSchema<IntegerKeyRecord<NumberKey>>.Default.GeneratedKeyProperty?.Name, Is.EqualTo("Id"));
     }
 
     [Test]
@@ -169,6 +200,13 @@ public class RecordSchemaKeyTests
         });
     }
 
+    public class IntegerKeyRecord<TKey>
+    {
+        public TKey? Id { get; set; }
+
+        public String Name { get; set; } = String.Empty;
+    }
+
     public class Int16KeyRecord
     {
         public Int16 Id { get; set; }
@@ -237,6 +275,11 @@ public class RecordSchemaKeyTests
     }
 
     public readonly record struct CounterKey(Int32 Value);
+
+    public readonly record struct NumberKey(Int32 Number) : IIdentifier
+    {
+        public Boolean HasValue => Number > 0;
+    }
 
     public class CompositeIntegerKeyRecord
     {

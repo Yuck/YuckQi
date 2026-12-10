@@ -38,11 +38,34 @@ public class DistributedCachingBehaviorOptionsTests
     }
 
     [Test]
-    public void Defaults_HaveNoDurationAndNoSerializerOptions()
+    public void Defaults_HaveDurationAndNoSerializerOptions()
     {
         var options = new DistributedCachingBehaviorOptions();
 
-        Assert.That(options.CacheDuration, Is.Null);
+        Assert.That(options.CacheDuration, Is.EqualTo(TimeSpan.FromHours(1)));
         Assert.That(options.SerializerOptions, Is.Null);
+    }
+
+    [TestCase(0)]
+    [TestCase(-1)]
+    public void CacheDuration_WhenNotPositive_Throws(Int32 seconds)
+    {
+        var duration = TimeSpan.FromSeconds(seconds);
+        var options = new DistributedCachingBehaviorOptions();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => options.CacheDuration = duration);
+            Assert.Throws<ArgumentOutOfRangeException>(() => _ = new DistributedCachingBehaviorOptions(duration));
+            Assert.That(options.CacheDuration, Is.EqualTo(TimeSpan.FromHours(1)));
+        }
+    }
+
+    [Test]
+    public void CacheDuration_WhenSetToNull_IsNull()
+    {
+        var options = new DistributedCachingBehaviorOptions(TimeSpan.FromMinutes(1)) { CacheDuration = null };
+
+        Assert.That(options.CacheDuration, Is.Null);
     }
 }

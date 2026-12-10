@@ -115,6 +115,20 @@ public class RevisionHandlerBaseTests
         Assert.That(revised.RevisionMoment, Is.EqualTo(moment));
     }
 
+    [Test]
+    public async Task Revise_WithNullEntity_ThrowsArgumentNullException()
+    {
+        var handler = new CountingRevisionHandler();
+        var entity = default(SurLaTable)!;
+        var entities = default(IEnumerable<SurLaTable>)!;
+
+        Assert.Throws<ArgumentNullException>(() => handler.Revise(entity, new Object()));
+        Assert.Throws<ArgumentNullException>(() => handler.Revise(entities, new Object()));
+        Assert.Throws<ArgumentNullException>(() => handler.Revise([entity], new Object()));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => handler.Revise(entity, new Object(), CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => handler.Revise(entities, new Object(), CancellationToken.None));
+    }
+
     private class CountingRevisionHandler(RevisionOptions? options = null) : RevisionHandlerBase<SurLaTable, Int32, Object>(options)
     {
         private Int32 _concurrency;

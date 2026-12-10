@@ -321,6 +321,30 @@ public class CreationHandlerBaseTests
         Assert.That(created.RevisionMoment, Is.EqualTo(moment));
     }
 
+    [Test]
+    public async Task Create_WithNullEntity_ThrowsArgumentNullException()
+    {
+        var handler = new StubCreationHandler<Int32Entity, Int32>(1);
+        var entity = default(Int32Entity)!;
+        var entities = default(IEnumerable<Int32Entity>)!;
+
+        Assert.Throws<ArgumentNullException>(() => handler.Create(entity, new Object()));
+        Assert.Throws<ArgumentNullException>(() => handler.Create(entities, new Object()));
+        Assert.Throws<ArgumentNullException>(() => handler.Create([entity], new Object()));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => handler.Create(entity, new Object(), CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => handler.Create(entities, new Object(), CancellationToken.None));
+    }
+
+    [Test]
+    public void Create_WithEmptyStringIdentifier_RunsIdentifierFactory()
+    {
+        var handler = new EchoCreationHandler<StringEntity, String>(new CreationOptions<String>(() => "generated"));
+
+        var created = handler.Create(new StringEntity { Identifier = String.Empty }, new Object());
+
+        Assert.That(created.Identifier, Is.EqualTo("generated"));
+    }
+
     private class CountingCreationHandler() : CreationHandlerBase<Int32Entity, Int32, Object>
     {
         private Int32 _concurrency;

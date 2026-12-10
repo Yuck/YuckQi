@@ -3,7 +3,6 @@ using Moq;
 using NUnit.Framework;
 using YuckQi.Data.Exceptions;
 using YuckQi.Data.Sql.Dapper.Abstract.Interfaces;
-using YuckQi.Data.Sql.Dapper.Exceptions;
 using YuckQi.Data.Sql.Dapper.Handlers.Write;
 using YuckQi.Data.Sql.Dapper.Schema;
 using YuckQi.Data.Sql.Dapper.UnitTests.Fakes;
@@ -128,7 +127,7 @@ public class PhysicalDeletionHandlerTests
 
     private static PhysicalDeletionHandler<Order, OrderKey, IDbTransaction, OrderRecord> CreateHandler(IMapper? mapper = null)
     {
-        var generator = new Mock<ISqlGenerator>();
+        var generator = new Mock<ISqlGenerator<OrderRecord>>();
 
         generator.Setup(t => t.GenerateDeleteCommand()).Returns(DeleteCommand);
         generator.Setup(t => t.ParameterNaming).Returns(ParameterNaming.PropertyName);

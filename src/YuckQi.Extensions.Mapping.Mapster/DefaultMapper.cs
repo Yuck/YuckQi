@@ -1,13 +1,27 @@
 using Mapster;
 using MapsterMapper;
-using IMapper = YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces.IMapper;
 using MapsterIMapper = MapsterMapper.IMapper;
+using YuckQiIMapper = YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces.IMapper;
 
 namespace YuckQi.Extensions.Mapping.Mapster;
 
-public class DefaultMapper(TypeAdapterConfig? configuration = null) : IMapper
+public class DefaultMapper : YuckQiIMapper
 {
-    private readonly MapsterIMapper _mapper = configuration is not null ? new Mapper(configuration) : new Mapper();
+    private readonly MapsterIMapper _mapper;
+
+    public DefaultMapper(TypeAdapterConfig? configuration = null) : this(configuration is not null ? new Mapper(configuration) : new Mapper()) { }
+
+    private DefaultMapper(MapsterIMapper mapper)
+    {
+        _mapper = mapper;
+    }
+
+    public static DefaultMapper FromMapper(MapsterIMapper mapper)
+    {
+        ArgumentNullException.ThrowIfNull(mapper);
+
+        return new DefaultMapper(mapper);
+    }
 
     public Object Map(Object source, Object destination, Type sourceType, Type destinationType)
     {
@@ -50,6 +64,13 @@ public class DefaultMapper(TypeAdapterConfig? configuration = null) : IMapper
             throw new InvalidOperationException($"Mapping to '{typeof(TDestination)}' produced a null result.");
 
         return result;
+    }
+
+    public Object Map<TSource>(TSource source, Type destinationType)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        return Map(source, source.GetType(), destinationType);
     }
 
     public TDestination Map<TSource, TDestination>(TSource source, TDestination destination)
@@ -99,6 +120,14 @@ public class DefaultMapper(TypeAdapterConfig? configuration = null) : IMapper
             return null;
 
         return Map<TDestination>(source);
+    }
+
+    public Object? MapOrNull<TSource>(TSource? source, Type destinationType)
+    {
+        if (source is null)
+            return null;
+
+        return Map(source, destinationType);
     }
 
     public TDestination MapOrNull<TSource, TDestination>(TSource? source, TDestination destination) where TSource : class where TDestination : class

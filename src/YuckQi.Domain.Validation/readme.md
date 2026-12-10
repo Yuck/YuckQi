@@ -11,12 +11,20 @@ A .NET library providing domain validation fundamentals built around a `Result` 
   - `Result<T>.Failure` throws `ArgumentNullException` for a `null` detail and `ArgumentException` when the detail would make a valid result (empty, or only warnings)
   - The constructors copy `detail`, so later changes to the caller's collection do not change the result; a `null` entry in `detail` throws `ArgumentException`
   - `IsValid` is `true` only when every detail is a `ResultType.Warning`; `Error`, `Unknown`, and undefined types make a result invalid
+  - `HasResultCode(code)` returns whether any detail has that code
   - Equality compares `Detail` item by item, in order, so two results with equal details are equal even when they hold different collection instances
-- **`IResult` / `IResult<T>`** &ndash; interfaces for the result types
+- **`IResult` / `IResult<T>`** &ndash; interfaces for the result types; `IResult<T>` is covariant, so an `IResult<String>` is an `IResult<Object>`
 - **`ResultDetail`** &ndash; a single validation issue with message, code, property name, and type
 - **`ResultMessage`** &ndash; strongly typed validation message with implicit `String` conversion; includes `NotFound` factory
 - **`ResultCode`** &ndash; strongly typed validation code with predefined values (`InvalidRequestDetail`, `NotFound`)
 - **`ResultType`** &ndash; enum (`Unknown`, `Warning`, `Error`)
+
+Upgrading to 10.6.0:
+
+- `ResultCode` no longer has a parameterless constructor. It made a random code that no check could match. Use `new ResultCode(code)`, with `Guid.NewGuid().ToString()` for a unique one.
+- `HasResultCode` moved from `Result<T>` to `Result`, so both have it.
+- `IResult<T>` is covariant.
+- The default not-found message spells out generic types: `'List<Order>' '3' could not be found.` instead of ``'List`1' '3' could not be found.``
 
 Upgrading to 10.5.0:
 
@@ -36,8 +44,12 @@ Upgrading to 10.5.0:
 
 ### API Response Models
 
-- **`ApiResult` / `ApiResult<T>`** &ndash; API response wrappers with `Detail` collection
+- **`ApiResult` / `ApiResult<T>`** &ndash; API response wrappers with `Detail` collection; `IsValid` is computed from `Detail` with the same rule as `Result.IsValid`, so a client can read a serialized `Result` into one
 - **`ApiResultDetail`** &ndash; serializable detail model with `Code`, `Message`, `Property`, and `Type`
+
+Upgrading to 10.6.0:
+
+- `ApiResult` has a read-only `IsValid` property, which also appears in its JSON. A client that disallows unmapped members can now read a serialized `Result` into `ApiResult`; it used to fail on `IsValid`.
 
 Upgrading to 10.5.0:
 
@@ -60,11 +72,31 @@ builder.Services.ConfigureHttpJsonOptions(t => t.SerializerOptions.AddResultJson
 ```
 
 - **`JsonSerializerOptionsExtensions`** &ndash; `AddResultJsonConverters` adds all of the converters below to a `JsonSerializerOptions` and returns it
-- **`ResultCodeJsonConverter`** / **`ResultMessageJsonConverter`** &ndash; write `ResultCode` and `ResultMessage` as plain strings and read them back
+- **`ResultCodeJsonConverter`** / **`ResultMessageJsonConverter`** &ndash; write `ResultCode` and `ResultMessage` as plain strings and read them back, both as values and as dictionary keys
 - **`ResultDetailJsonConverter`** &ndash; writes a `ResultDetail` in the `ApiResultDetail` shape (`Code`, `Message`, `Property`, `Type`) and reads it back; a missing `Message` becomes an empty `ResultMessage`
 - **`ResultJsonConverter`** / **`ResultJsonConverter<T>`** / **`ResultJsonConverterFactory`** (in `JsonConverters.Factories`) &ndash; write a `Result` as `Detail` and `IsValid`, and a `Result<T>` as `Content`, `Detail`, and `IsValid`, and read them back through their constructors; `IsValid` is recomputed from `Detail` on read, and a `null` entry in `Detail` throws `JsonException`
-- The converters honor the serializer's naming policy, case-insensitive matching, ignore conditions, unmapped member handling, and converters registered for `String`, `ResultType` (such as `JsonStringEnumConverter`), and `T`
-- The converters work with source-generated `JsonSerializerContext` metadata and need no reflection; include the result types in the context, for example `[JsonSerializable(typeof(Result<Order>))]`
+- **`ResultJsonConverterBase<TValue>`** (in `JsonConverters.Abstract`) &ndash; the shared base class of `ResultDetailJsonConverter`, `ResultJsonConverter` and `ResultJsonConverter<T>`; it cannot be derived from outside this package
+- The converters honor the serializer's naming policy, case-insensitive matching, ignore conditions, unmapped member handling, `AllowDuplicateProperties`, and converters registered for `String`, `ResultType` (such as `JsonStringEnumConverter`), and `T`
+- The converters do not support `ReferenceHandler`. Each `Content` is read and written by its own serializer call, so `Preserve` repeats `$id` values and does not restore objects shared between results, and `IgnoreCycles` does not see a cycle that passes through `Content`. For the same reason, the `Path` of a `JsonException` raised inside a result starts at that value rather than at the root of the document
+- The converters work with source-generated `JsonSerializerContext` metadata; include the result types in the context, for example `[JsonSerializable(typeof(Result<Order>))]`
+
+`ResultJsonConverterFactory` builds each `ResultJsonConverter<T>` at run time, which native AOT does not support in general. In a native AOT app, don't use it or `AddResultJsonConverters`. Register the converters one by one instead, with a `ResultJsonConverter<T>` for every result type:
+
+```csharp
+var options = new JsonSerializerOptions { TypeInfoResolver = OrderJsonSerializerContext.Default };
+
+options.Converters.Add(new ResultCodeJsonConverter());
+options.Converters.Add(new ResultDetailJsonConverter());
+options.Converters.Add(new ResultJsonConverter());
+options.Converters.Add(new ResultJsonConverter<Order>());
+options.Converters.Add(new ResultMessageJsonConverter());
+```
+
+Upgrading to 10.6.0:
+
+- `ResultDetailJsonConverter`, `ResultJsonConverter` and `ResultJsonConverter<T>` now derive from the new `ResultJsonConverterBase<TValue>` instead of directly from `JsonConverter<TValue>`.
+- The converters throw `JsonException` for a repeated property when `JsonSerializerOptions.AllowDuplicateProperties` is `false`, as in `JsonSerializerOptions.Strict`. The last value used to win.
+- `ResultCode` and `ResultMessage` can be dictionary keys. Serializing one used to throw `NotSupportedException`.
 
 Upgrading to 10.5.0:
 

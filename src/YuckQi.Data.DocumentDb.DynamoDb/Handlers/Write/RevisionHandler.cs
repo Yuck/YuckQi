@@ -1,4 +1,5 @@
 using Amazon.DynamoDBv2.DataModel;
+using YuckQi.Data.DocumentDb.DynamoDb.Internal;
 using YuckQi.Data.Exceptions;
 using YuckQi.Data.Handlers.Write.Abstract;
 using YuckQi.Data.Handlers.Write.Options;
@@ -14,6 +15,7 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
 {
     public override IEnumerable<TDomainEntity> Revise(IEnumerable<TDomainEntity> entities, TScope? scope)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         return Task.Run(() => Revise(entities, scope, CancellationToken.None)).GetAwaiter().GetResult();
@@ -21,6 +23,7 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
 
     public override async Task<IEnumerable<TDomainEntity>> Revise(IEnumerable<TDomainEntity> entities, TScope? scope, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         var list = entities.Select(PreProcess).ToList();

@@ -188,9 +188,24 @@ public class SqlGeneratorWriteTests
     }
 
     [Test]
-    public void DbTypeMap_IsProviderDefault()
+    public void DbTypeMap_IsSharedAcrossInstances()
     {
-        Assert.That(new SqlGenerator<OrderRecord>().DbTypeMap, Is.SameAs(DbTypes.Default));
+        var first = new SqlGenerator<OrderRecord>();
+        var second = new SqlGenerator<OrderRecord>();
+
+        Assert.That(second.DbTypeMap, Is.SameAs(first.DbTypeMap));
+    }
+
+    [Test]
+    public void AffectedRowsRetrieval_IsCommandResult()
+    {
+        Assert.That(new SqlGenerator<OrderRecord>().AffectedRowsRetrieval, Is.EqualTo(AffectedRowsRetrieval.CommandResult));
+    }
+
+    [Test]
+    public void ParameterLimit_IsNull()
+    {
+        Assert.That(new SqlGenerator<OrderRecord>().ParameterLimit, Is.Null);
     }
 
     [Test]
@@ -224,12 +239,13 @@ public class SqlGeneratorWriteTests
     }
 
     [Test]
-    public void GenerateInsertCommand_WithIgnoreInsertKey_OmitsKeyAndReturnsGeneratedValue()
+    public void GenerateInsertCommand_WithGeneratedKeyThatIsNotNumeric_ThrowsInvalidOperationException()
     {
         var generator = new SqlGenerator<GeneratedGuidWriteRecord>();
-        var sql = generator.GenerateInsertCommand().Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("do last_insert_id(0); insert into `GeneratedGuid` (`Name`) values (@Name); select nullif(last_insert_id(), 0);"));
+        var exception = Assert.Throws<InvalidOperationException>(() => generator.GenerateInsertCommand());
+
+        Assert.That(exception?.Message, Does.Contain("GeneratedGuidWriteRecord.Id").And.Contain("AUTO_INCREMENT"));
     }
 
     [Test]

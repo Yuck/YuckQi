@@ -4,9 +4,7 @@ using YuckQi.Domain.Entities.Abstract.Interfaces;
 
 namespace YuckQi.Data.Handlers.Write;
 
-public class ActivationHandler<TDomainEntity, TIdentifier, TScope>(IRevisionHandler<TDomainEntity, TIdentifier, TScope?> reviser) : ActivationHandler<TDomainEntity, TIdentifier, TScope, TDomainEntity>(reviser) where TDomainEntity : IDomainEntity<TIdentifier>, IActivationMoment, IRevisionMoment where TIdentifier : IEquatable<TIdentifier>;
-
-public class ActivationHandler<TDomainEntity, TIdentifier, TScope, TData> : IActivationHandler<TDomainEntity, TIdentifier, TScope?> where TDomainEntity : IDomainEntity<TIdentifier>, IActivationMoment, IRevisionMoment where TIdentifier : IEquatable<TIdentifier>
+public class ActivationHandler<TDomainEntity, TIdentifier, TScope> : IActivationHandler<TDomainEntity, TIdentifier, TScope?> where TDomainEntity : IDomainEntity<TIdentifier>, IActivationMoment, IRevisionMoment where TIdentifier : IEquatable<TIdentifier>
 {
     private readonly IRevisionHandler<TDomainEntity, TIdentifier, TScope?> _reviser;
 
@@ -19,6 +17,7 @@ public class ActivationHandler<TDomainEntity, TIdentifier, TScope, TData> : IAct
 
     public TDomainEntity Activate(TDomainEntity entity, TScope? scope)
     {
+        ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(scope);
 
         if (entity.ActivationMoment is not null)
@@ -29,6 +28,7 @@ public class ActivationHandler<TDomainEntity, TIdentifier, TScope, TData> : IAct
 
     public Task<TDomainEntity> Activate(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(scope);
 
         if (entity.ActivationMoment is not null)
@@ -39,6 +39,7 @@ public class ActivationHandler<TDomainEntity, TIdentifier, TScope, TData> : IAct
 
     public TDomainEntity Deactivate(TDomainEntity entity, TScope? scope)
     {
+        ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(scope);
 
         if (entity.ActivationMoment is null)
@@ -49,6 +50,7 @@ public class ActivationHandler<TDomainEntity, TIdentifier, TScope, TData> : IAct
 
     public Task<TDomainEntity> Deactivate(TDomainEntity entity, TScope? scope, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(scope);
 
         if (entity.ActivationMoment is null)

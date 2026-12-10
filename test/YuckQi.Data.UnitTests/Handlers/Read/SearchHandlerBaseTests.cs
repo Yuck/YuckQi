@@ -59,6 +59,28 @@ public class SearchHandlerBaseTests
     }
 
     [Test]
+    public async Task Search_WithPageLargerThanMaximum_ThrowsBeforeSearching()
+    {
+        var handler = new LimitedSearchHandler();
+        var filters = new[] { new FilterCriteria("Name", "ABC") };
+        var page = new Page(1, 101);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => handler.Search(filters, page, CreateSort(), new Object()));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => handler.Search(filters, page, CreateSort(), new Object(), CancellationToken.None));
+        Assert.That(handler.Searched, Is.False);
+    }
+
+    [Test]
+    public void Search_WithPageOfMaximumSize_Searches()
+    {
+        var handler = new LimitedSearchHandler();
+
+        handler.Search(new[] { new FilterCriteria("Name", "ABC") }, new Page(1, 100), CreateSort(), new Object());
+
+        Assert.That(handler.Searched, Is.True);
+    }
+
+    [Test]
     public void Search_WithNullPage_ThrowsArgumentNullException()
     {
         var handler = new StubSearchHandler();
@@ -82,9 +104,40 @@ public class SearchHandlerBaseTests
         }
     }
 
+    [TestCase(null, SortOrder.Ascending)]
+    [TestCase(" ", SortOrder.Ascending)]
+    [TestCase("Name", (SortOrder) 99)]
+    public void Search_WithMalformedSort_ThrowsBeforeSearching(String? expression, SortOrder order)
+    {
+        var handler = new StubSearchHandler();
+        var sort = new[] { new SortCriteria(expression!, order) };
+
+        Assert.Throws<ArgumentException>(() => handler.Search(new[] { new FilterCriteria("Name", "ABC") }, new Page(1, 10), sort, new Object()));
+        Assert.That(handler.Searched, Is.False);
+    }
+
+    [Test]
+    public void Search_WithNullSort_ThrowsBeforeSearching()
+    {
+        var handler = new StubSearchHandler();
+        var filters = new[] { new FilterCriteria("Name", "ABC") };
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<ArgumentNullException>(() => handler.Search(filters, new Page(1, 10), null!, new Object()));
+            Assert.Throws<ArgumentException>(() => handler.Search(filters, new Page(1, 10), [null!], new Object()));
+            Assert.That(handler.Searched, Is.False);
+        }
+    }
+
     private static IReadOnlyList<SortCriteria> CreateSort()
     {
         return new[] { new SortCriteria("Name", SortOrder.Ascending) };
+    }
+
+    private class LimitedSearchHandler : StubSearchHandler
+    {
+        protected override Int32 MaximumPageSize => 100;
     }
 
     public record SurLaTable : DomainEntityBase<Int32>

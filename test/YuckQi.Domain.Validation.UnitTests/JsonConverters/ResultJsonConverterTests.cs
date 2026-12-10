@@ -184,4 +184,31 @@ public class ResultJsonConverterTests
         Assert.That(json, Does.Contain("\"Type\":\"Warning\""));
         Assert.That(copy?.Detail, Is.EqualTo(original.Detail));
     }
+
+    [TestCase("{\"Content\":\"a\",\"Content\":\"b\"}")]
+    [TestCase("{\"Detail\":[],\"Detail\":[]}")]
+    [TestCase("{\"Detail\":[{\"Message\":\"a\",\"Message\":\"b\"}]}")]
+    public void Result_DeserializeWithDuplicateProperty_FollowsOption(String json)
+    {
+        var strict = new JsonSerializerOptions { AllowDuplicateProperties = false }.AddResultJsonConverters();
+
+        Assert.That(() => JsonSerializer.Deserialize<Result<String>>(json, strict), Throws.TypeOf<JsonException>());
+        Assert.That(() => JsonSerializer.Deserialize<Result<String>>(json, _options), Throws.Nothing);
+    }
+
+    [Test]
+    public void Result_DeserializeWithDuplicatePropertyIgnoringCase_ThrowsJsonException()
+    {
+        var options = new JsonSerializerOptions { AllowDuplicateProperties = false, PropertyNameCaseInsensitive = true }.AddResultJsonConverters();
+
+        Assert.That(() => JsonSerializer.Deserialize<Result<String>>("{\"Content\":\"a\",\"content\":\"b\"}", options), Throws.TypeOf<JsonException>());
+    }
+
+    [Test]
+    public void NonGenericResult_DeserializeWithDuplicateProperty_ThrowsJsonException()
+    {
+        var options = new JsonSerializerOptions { AllowDuplicateProperties = false }.AddResultJsonConverters();
+
+        Assert.That(() => JsonSerializer.Deserialize<Result>("{\"Detail\":[],\"Detail\":[]}", options), Throws.TypeOf<JsonException>());
+    }
 }

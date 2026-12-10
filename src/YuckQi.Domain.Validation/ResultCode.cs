@@ -4,6 +4,9 @@ namespace YuckQi.Domain.Validation;
 
 public record ResultCode
 {
+    public static readonly ResultCode InvalidRequestDetail = new (nameof(InvalidRequestDetail));
+    public static readonly ResultCode NotFound = new (nameof(NotFound));
+
     private readonly String _code;
 
     [return: NotNullIfNotNull(nameof(code))]
@@ -11,11 +14,6 @@ public record ResultCode
 
     [return: NotNullIfNotNull(nameof(code))]
     public static implicit operator String?(ResultCode? code) => code?._code;
-
-    public static readonly ResultCode InvalidRequestDetail = new (nameof(InvalidRequestDetail));
-    public static readonly ResultCode NotFound = new (nameof(NotFound));
-
-    public ResultCode() : this(Guid.NewGuid().ToString()) { }
 
     public ResultCode(String code)
     {

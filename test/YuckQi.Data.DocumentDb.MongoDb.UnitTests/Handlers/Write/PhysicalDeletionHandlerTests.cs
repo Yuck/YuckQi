@@ -16,6 +16,24 @@ namespace YuckQi.Data.DocumentDb.MongoDb.UnitTests.Handlers.Write;
 public class PhysicalDeletionHandlerTests
 {
     [Test]
+    public async Task Delete_WithUnacknowledgedWrite_ReturnsEntity()
+    {
+        var collection = new Mock<IMongoCollection<SurLaTableDocument>>();
+        var scope = CreateMockScope(collection);
+        var handler = new PhysicalDeletionHandler<SurLaTableDocument, Int32, IClientSessionHandle>();
+        var entity = new SurLaTableDocument { Identifier = 1 };
+
+        collection.Setup(t => t.DeleteOne(It.IsAny<IClientSessionHandle>(), It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<DeleteOptions>(), It.IsAny<CancellationToken>())).Returns(DeleteResult.Unacknowledged.Instance);
+        collection.Setup(t => t.DeleteOneAsync(It.IsAny<IClientSessionHandle>(), It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<DeleteOptions>(), It.IsAny<CancellationToken>())).ReturnsAsync(DeleteResult.Unacknowledged.Instance);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(handler.Delete(entity, scope.Object), Is.SameAs(entity));
+            Assert.That(await handler.Delete(entity, scope.Object, CancellationToken.None), Is.SameAs(entity));
+        }
+    }
+
+    [Test]
     public void DefaultConstructor_CreatesInstance()
     {
         var handler = new PhysicalDeletionHandler<SurLaTableDocument, Int32, IClientSessionHandle>();
@@ -161,6 +179,7 @@ public class PhysicalDeletionHandlerTests
         var deleteResult = new Mock<DeleteResult>();
 
         deleteResult.Setup(t => t.DeletedCount).Returns(deletedCount);
+        deleteResult.Setup(t => t.IsAcknowledged).Returns(true);
 
         return deleteResult.Object;
     }

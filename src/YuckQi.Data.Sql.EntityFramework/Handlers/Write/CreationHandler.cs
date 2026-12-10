@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using YuckQi.Data.Exceptions;
 using YuckQi.Data.Handlers.Write.Abstract;
 using YuckQi.Data.Handlers.Write.Options;
 using YuckQi.Domain.Aspects.Abstract.Interfaces;
@@ -14,11 +15,13 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope>(CreationOptions
 
 public class CreationHandler<TDomainEntity, TIdentifier, TScope, TRecord>(CreationOptions<TIdentifier>? options, IMapper? mapper = null) : CreationHandlerBase<TDomainEntity, TIdentifier, TScope?, TRecord>(options, mapper) where TDomainEntity : IDomainEntity<TIdentifier>, ICreationMoment where TIdentifier : IEquatable<TIdentifier> where TScope : DbContext? where TRecord : class
 {
+    private const String Operation = "create";
+
     protected override TIdentifier? DoCreate(TDomainEntity entity, TScope? scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var record = MapToData(entity) ?? throw new InvalidOperationException();
+        var record = MapToData(entity) ?? throw new RecordMappingException<TDomainEntity, TRecord>(Operation);
 
         scope.Set<TRecord>().Add(record);
 
@@ -29,7 +32,7 @@ public class CreationHandler<TDomainEntity, TIdentifier, TScope, TRecord>(Creati
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var record = MapToData(entity) ?? throw new InvalidOperationException();
+        var record = MapToData(entity) ?? throw new RecordMappingException<TDomainEntity, TRecord>(Operation);
 
         await scope.Set<TRecord>().AddAsync(record, cancellationToken);
 

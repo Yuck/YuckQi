@@ -108,4 +108,14 @@ public class PageTests
 
         Assert.That(changed, Is.EqualTo(new Page<String>(["def"], 1, 1, 10)));
     }
+
+    [Test]
+    public void PageOfString_WithItemsChangedToNull_ThrowsArgumentNullException()
+    {
+        var page = new Page<String>(["abc"], 1, 1, 10);
+
+        var exception = Assert.Throws<ArgumentNullException>(() => _ = page with { Items = null! });
+
+        Assert.That(exception.ParamName, Is.EqualTo(nameof(Page<String>.Items)));
+    }
 }

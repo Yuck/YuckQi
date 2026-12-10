@@ -6,9 +6,15 @@ internal class ShipmentRecord : IDomainEntity<Int32>
 {
     public DateOnly DispatchDay { get; set; }
 
+    public DateTimeOffset DispatchMoment { get; set; }
+
+    public DateTime DueMoment { get; set; }
+
     public Int32 Id { get; set; }
 
     public Int32 Identifier { get => Id; set => Id = value; }
+
+    public Boolean IsFragile { get; set; }
 
     public ShipmentState? PreviousState { get; set; }
 

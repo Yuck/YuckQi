@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <Description>A basic mapper implementation using the Mapster framework.</Description>
+    <PackageTags>$(PackageTags);mapping;mapper;mapster</PackageTags>
     <Product>YuckQi.Extensions.Mapping</Product>
   </PropertyGroup>
 

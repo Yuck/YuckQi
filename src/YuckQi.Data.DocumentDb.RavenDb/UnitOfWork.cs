@@ -8,7 +8,7 @@ public class UnitOfWork(IDocumentStore store, String? database = null) : IUnitOf
 {
     private IAsyncDocumentSession? _session = OpenSession(store ?? throw new ArgumentNullException(nameof(store)), database);
 
-    public IAsyncDocumentSession? Scope => _session;
+    public IAsyncDocumentSession Scope => _session ?? throw new ObjectDisposedException(GetType().FullName);
 
     public void Dispose()
     {
@@ -27,10 +27,7 @@ public class UnitOfWork(IDocumentStore store, String? database = null) : IUnitOf
 
     public Task SaveChanges(CancellationToken cancellationToken)
     {
-        if (_session is null)
-            throw new InvalidOperationException();
-
-        return _session.SaveChangesAsync(cancellationToken);
+        return Scope.SaveChangesAsync(cancellationToken);
     }
 
     private static IAsyncDocumentSession OpenSession(IDocumentStore store, String? database)

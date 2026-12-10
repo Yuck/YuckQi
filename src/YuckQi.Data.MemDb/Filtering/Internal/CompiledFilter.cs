@@ -7,14 +7,14 @@ internal sealed class CompiledFilter<T>
 {
     private readonly FilterCriteria[] _criteria;
 
+    public Func<T, Boolean> Predicate { get; }
+
     public CompiledFilter(IReadOnlyCollection<FilterCriteria> criteria, StringComparison comparison)
     {
         _criteria = [.. criteria];
 
         Predicate = _criteria.ToPredicate<T>(comparison);
     }
-
-    public Func<T, Boolean> Predicate { get; }
 
     public Boolean IsFor(IReadOnlyCollection<FilterCriteria> criteria)
     {

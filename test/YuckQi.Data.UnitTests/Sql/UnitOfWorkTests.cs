@@ -140,6 +140,54 @@ public class UnitOfWorkTests
     }
 
     [Test]
+    public async Task DisposeAsync_CalledTwice_ClosesConnectionOnce()
+    {
+        var connection = new FakeAsyncDbConnection();
+        var uow = new UnitOfWork<FakeAsyncDbTransaction, FakeAsyncDbConnection>(connection);
+
+        _ = uow.Scope;
+        await uow.DisposeAsync();
+        await uow.DisposeAsync();
+
+        Assert.That(connection.Calls, Is.EqualTo(new[] { "Open", "Begin", "RollbackAsync", "DisposeAsync:Transaction", "CloseAsync", "DisposeAsync:Connection" }));
+    }
+
+    [Test]
+    public async Task DisposeAsync_WhenRollbackAndTransactionDisposeThrow_DoesNotThrowAndClosesConnection()
+    {
+        var connection = new FakeAsyncDbConnection { RollbackFailure = new FakeDbException("Rollback failed."), TransactionDisposeFailure = new InvalidOperationException("Dispose failed.") };
+        var uow = new UnitOfWork<FakeAsyncDbTransaction, FakeAsyncDbConnection>(connection);
+
+        _ = uow.Scope;
+        await uow.DisposeAsync();
+
+        Assert.That(connection.Calls, Is.EqualTo(new[] { "Open", "Begin", "RollbackAsync", "DisposeAsync:Transaction", "CloseAsync", "DisposeAsync:Connection" }));
+    }
+
+    [Test]
+    public async Task DisposeAsync_WhenTypesAreNotAsynchronous_UsesSynchronousMembers()
+    {
+        var connection = new FakeDbConnection();
+        var uow = new UnitOfWork<FakeDbTransaction, FakeDbConnection>(connection);
+
+        _ = uow.Scope;
+        await uow.DisposeAsync();
+
+        Assert.That(connection.Calls, Is.EqualTo(new[] { "Open", "Begin:ReadCommitted", "Rollback", "Dispose:Transaction", "Close", "Dispose:Connection" }));
+    }
+
+    [Test]
+    public async Task DisposeAsync_WhenUnused_OnlyClosesConnection()
+    {
+        var connection = new FakeAsyncDbConnection();
+        var uow = new UnitOfWork<FakeAsyncDbTransaction, FakeAsyncDbConnection>(connection);
+
+        await uow.DisposeAsync();
+
+        Assert.That(connection.Calls, Is.EqualTo(new[] { "CloseAsync", "DisposeAsync:Connection" }));
+    }
+
+    [Test]
     public void SaveChanges_AfterDispose_ThrowsObjectDisposedException()
     {
         var uow = new UnitOfWork<FakeDbTransaction, FakeDbConnection>(new FakeDbConnection());
@@ -194,6 +242,51 @@ public class UnitOfWorkTests
     }
 
     [Test]
+    public async Task SaveChanges_WithCancellationToken_CommitsAsynchronously()
+    {
+        var connection = new FakeAsyncDbConnection();
+        var uow = new UnitOfWork<FakeAsyncDbTransaction, FakeAsyncDbConnection>(connection);
+
+        _ = uow.Scope;
+        await uow.SaveChanges(CancellationToken.None);
+
+        Assert.That(connection.Calls, Is.EqualTo(new[] { "Open", "Begin", "CommitAsync", "DisposeAsync:Transaction" }));
+    }
+
+    [Test]
+    public async Task SaveChanges_WithCancellationToken_AfterDispose_ThrowsObjectDisposedException()
+    {
+        var uow = new UnitOfWork<FakeAsyncDbTransaction, FakeAsyncDbConnection>(new FakeAsyncDbConnection());
+
+        uow.Dispose();
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => uow.SaveChanges(CancellationToken.None));
+    }
+
+    [Test]
+    public async Task SaveChanges_WithCancellationToken_WhenCommitThrows_DisposesTransactionAndCanBeUsedAgain()
+    {
+        var connection = new FakeAsyncDbConnection { CommitFailure = new FakeDbException("Commit failed."), TransactionDisposeFailure = new InvalidOperationException("Dispose failed.") };
+        var uow = new UnitOfWork<FakeAsyncDbTransaction, FakeAsyncDbConnection>(connection);
+        var first = uow.Scope;
+
+        await Assert.ThrowsAsync<FakeDbException>(() => uow.SaveChanges(CancellationToken.None));
+        Assert.That(connection.Calls, Is.EqualTo(new[] { "Open", "Begin", "CommitAsync", "DisposeAsync:Transaction" }));
+        Assert.That(uow.Scope, Is.Not.SameAs(first));
+    }
+
+    [Test]
+    public async Task SaveChanges_WithCancellationToken_WithoutScope_IssuesNoDatabaseCalls()
+    {
+        var connection = new FakeAsyncDbConnection();
+        var uow = new UnitOfWork<FakeAsyncDbTransaction, FakeAsyncDbConnection>(connection);
+
+        await uow.SaveChanges(CancellationToken.None);
+
+        Assert.That(connection.Calls, Is.Empty);
+    }
+
+    [Test]
     public async Task SaveChanges_WithCancellationToken_Commits()
     {
         var connection = new FakeDbConnection();
@@ -206,7 +299,7 @@ public class UnitOfWorkTests
     }
 
     [Test]
-    public void SaveChanges_WithCancelledToken_ThrowsOperationCanceledException()
+    public async Task SaveChanges_WithCancelledToken_ThrowsOperationCanceledException()
     {
         var connection = new FakeDbConnection();
         using var uow = new UnitOfWork<FakeDbTransaction, FakeDbConnection>(connection);
@@ -215,7 +308,7 @@ public class UnitOfWorkTests
         _ = uow.Scope;
         source.Cancel();
 
-        Assert.Throws<OperationCanceledException>(() => uow.SaveChanges(source.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => uow.SaveChanges(source.Token));
         Assert.That(connection.Calls, Does.Not.Contain("Commit"));
     }
 

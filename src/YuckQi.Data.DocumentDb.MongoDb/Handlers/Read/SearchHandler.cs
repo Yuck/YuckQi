@@ -1,6 +1,7 @@
 using MongoDB.Driver;
 using YuckQi.Data.DocumentDb.MongoDb.Extensions;
 using YuckQi.Data.DocumentDb.MongoDb.Filtering.Extensions;
+using YuckQi.Data.DocumentDb.MongoDb.Internal;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Handlers.Read.Abstract;
 using YuckQi.Data.Sorting;
@@ -11,17 +12,19 @@ using YuckQi.Extensions.Mapping.Abstractions.Abstract.Interfaces;
 
 namespace YuckQi.Data.DocumentDb.MongoDb.Handlers.Read;
 
-public class SearchHandler<TDomainEntity, TIdentifier, TScope> : SearchHandler<TDomainEntity, TIdentifier, TScope?, TDomainEntity> where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?;
+public class SearchHandler<TDomainEntity, TIdentifier, TScope>(String? databaseName = null) : SearchHandler<TDomainEntity, TIdentifier, TScope?, TDomainEntity>(null, databaseName) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?;
 
-public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMapper? mapper = null) : SearchHandlerBase<TDomainEntity, TIdentifier, TScope?, TDocument>(mapper) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?
+public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMapper? mapper = null, String? databaseName = null) : SearchHandlerBase<TDomainEntity, TIdentifier, TScope?, TDocument>(mapper) where TDomainEntity : IDomainEntity<TIdentifier> where TIdentifier : IEquatable<TIdentifier> where TScope : IClientSessionHandle?
 {
+    private const String IdentifierElementName = "_id";
+
     private static readonly Type DocumentType = typeof(TDocument);
 
     protected override Int32 DoCount(IReadOnlyCollection<FilterCriteria> parameters, TScope? scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
+        var database = scope.Client.GetDatabase(databaseName ?? DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = parameters.ToFilterDefinition<TDocument>();
         var total = collection.CountDocuments(scope, filter);
@@ -33,7 +36,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
+        var database = scope.Client.GetDatabase(databaseName ?? DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = parameters.ToFilterDefinition<TDocument>();
         var total = await collection.CountDocumentsAsync(scope, filter, cancellationToken: cancellationToken);
@@ -45,7 +48,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
+        var database = scope.Client.GetDatabase(databaseName ?? DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = parameters.ToFilterDefinition<TDocument>();
         var documents = collection.Find(scope, filter)
@@ -62,7 +65,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var database = scope.Client.GetDatabase(DocumentType.GetDatabaseName());
+        var database = scope.Client.GetDatabase(databaseName ?? DocumentType.GetDatabaseName());
         var collection = database.GetCollection<TDocument>(DocumentType.GetCollectionName());
         var filter = parameters.ToFilterDefinition<TDocument>();
         var documents = await collection.Find(scope, filter)
@@ -77,16 +80,14 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TDocument>(IMappe
 
     private static SortDefinition<TDocument> GetSortDefinition(IEnumerable<SortCriteria> criteria)
     {
-        var sorts = criteria.Select(t =>
-        {
-            var field = new StringFieldDefinition<TDocument>(t.Expression);
-            var sort = t.Order == SortOrder.Ascending ? Builders<TDocument>.Sort.Ascending(field) : Builders<TDocument>.Sort.Descending(field);
+        var builder = Builders<TDocument>.Sort;
+        var resolver = new DocumentFieldResolver<TDocument>();
+        var fields = criteria.Select(t => (Field: resolver.Resolve(t.Expression), t.Order)).ToList();
+        var sorts = fields.Select(t => t.Order == SortOrder.Ascending ? builder.Ascending(t.Field.Path) : builder.Descending(t.Field.Path)).ToList();
+        if (fields.All(t => t.Field.ElementPath != IdentifierElementName))
+            sorts.Add(builder.Ascending(IdentifierElementName));
 
-            return sort;
-        });
-        var combined = Builders<TDocument>.Sort.Combine(sorts);
-
-        return combined;
+        return builder.Combine(sorts);
     }
 
     private static Int32 ToTotalCount(Int64 total)

@@ -581,6 +581,21 @@ public class RetrievalHandlerTests
     }
 
     [Test]
+    public void GetList_WithInFilterOnBytes_ThrowsArgumentException()
+    {
+        var table = new TableMock("Identifier", null);
+        var scope = table.CreateScope(ToSurLaTableDocument);
+        var handler = new RetrievalHandler<SurLaTableDocument, Int32, IDynamoDBContext>(HashKeyFactory);
+        var parameters = new[] { new FilterCriteria("Name", FilterOperation.In, new Byte[] { 1, 2 }) };
+
+        Assert.Throws<ArgumentException>(() => handler.GetList(parameters, scope.Object));
+
+        return;
+
+        Primitive HashKeyFactory(Int32 t) => t;
+    }
+
+    [Test]
     public void GetList_WithInFilterOnSingleValue_ThrowsArgumentException()
     {
         var table = new TableMock("Identifier", null);
@@ -809,10 +824,27 @@ public class RetrievalHandlerTests
         public String Name { get; set; } = String.Empty;
     }
 
+    public class SurLaTableAddress
+    {
+        public String City { get; set; } = String.Empty;
+    }
+
     public class SurLaTableDocument : IDomainEntity<Int32>
     {
+        public SurLaTableAddress? Address { get; set; }
+
+        public DayOfWeek Day { get; set; }
+
         public Int32 Identifier { get; set; }
 
+        public Boolean IsActive { get; set; }
+
         public String Name { get; set; } = String.Empty;
+
+        public Decimal Price { get; set; }
+
+        public Guid Reference { get; set; }
+
+        public Int32 Score { get; set; }
     }
 }

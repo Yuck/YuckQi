@@ -6,7 +6,7 @@ using YuckQi.Data.MemDb.Internal.Abstract.Interfaces;
 
 namespace YuckQi.Data.MemDb;
 
-public class UnitOfWork<TScope> : IUnitOfWork<TScope> where TScope : new()
+public class UnitOfWork<TScope> : IUnitOfWork<TScope>
 {
     private readonly IReadOnlyDictionary<Type, IDictionary> _entities;
     private readonly Lock _lock = new();
@@ -14,7 +14,7 @@ public class UnitOfWork<TScope> : IUnitOfWork<TScope> where TScope : new()
 
     public TScope Scope { get; }
 
-    public UnitOfWork(IReadOnlyDictionary<Type, IDictionary> entities) : this(entities, new TScope()) { }
+    public UnitOfWork(IReadOnlyDictionary<Type, IDictionary> entities) : this(entities, Activator.CreateInstance<TScope>()) { }
 
     public UnitOfWork(IReadOnlyDictionary<Type, IDictionary> entities, TScope scope)
     {
@@ -29,7 +29,15 @@ public class UnitOfWork<TScope> : IUnitOfWork<TScope> where TScope : new()
     public void Dispose()
     {
         lock (_lock)
+        {
+            if (_staged is null)
+                return;
+
+            foreach (var staged in _staged.Values)
+                staged.Dispose();
+
             _staged = null;
+        }
     }
 
     public ConcurrentDictionary<TIdentifier, TDomainEntity> GetEntities<TDomainEntity, TIdentifier>() where TIdentifier : notnull
@@ -61,14 +69,7 @@ public class UnitOfWork<TScope> : IUnitOfWork<TScope> where TScope : new()
         {
             ObjectDisposedException.ThrowIf(_staged is null, this);
 
-            lock (_entities)
-            {
-                foreach (var staged in _staged.Values)
-                    staged.ThrowIfConflicting();
-
-                foreach (var staged in _staged.Values)
-                    staged.Apply();
-            }
+            SaveChanges([.. _staged.Values.OrderBy(t => t.EntityType.TypeHandle.Value)], 0);
         }
     }
 
@@ -79,6 +80,28 @@ public class UnitOfWork<TScope> : IUnitOfWork<TScope> where TScope : new()
         SaveChanges();
 
         return Task.CompletedTask;
+    }
+
+    private static void Apply(IReadOnlyList<IStagedEntities> staged)
+    {
+        foreach (var entities in staged)
+            entities.ThrowIfConflicting();
+
+        try
+        {
+            foreach (var entities in staged)
+                entities.Create();
+        }
+        catch (Exception)
+        {
+            foreach (var entities in staged)
+                entities.UndoCreate();
+
+            throw;
+        }
+
+        foreach (var entities in staged)
+            entities.Apply();
     }
 
     private static String GetMismatchMessage<TDomainEntity, TIdentifier>(IDictionary store)
@@ -101,6 +124,19 @@ public class UnitOfWork<TScope> : IUnitOfWork<TScope> where TScope : new()
             throw new InvalidCastException(GetMismatchMessage<TDomainEntity, TIdentifier>(store));
 
         return entities;
+    }
+
+    private static void SaveChanges(IReadOnlyList<IStagedEntities> staged, Int32 index)
+    {
+        if (index == staged.Count)
+        {
+            Apply(staged);
+
+            return;
+        }
+
+        lock (staged[index].Store)
+            SaveChanges(staged, index + 1);
     }
 }
 

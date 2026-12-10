@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <Description>A .NET library for bootstrapping a domain model project.</Description>
+    <PackageTags>$(PackageTags);domain-model;entity;value-object;paging</PackageTags>
     <Product>YuckQi.Domain</Product>
   </PropertyGroup>
 

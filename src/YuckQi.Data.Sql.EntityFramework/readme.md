@@ -8,18 +8,29 @@ An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) f
 - **`CreationHandler`** &ndash; inserts entities via `DbSet.Add`; like Dapper, does not call `SaveChanges` (caller commits via `UnitOfWork.SaveChanges()`). See [Identifiers on create](#identifiers-on-create).
 - **`RevisionHandler`** &ndash; finds the stored record by the mapped record's primary key and copies the mapped values onto it, so only properties that changed are written. See [Revising and deleting](#revising-and-deleting).
 - **`PhysicalDeletionHandler`** &ndash; finds the stored record by the mapped record's primary key and removes it via `DbSet.Remove`
-- **`RetrievalHandler`** &ndash; retrieval by identifier or filter criteria using `DbSet.Find` and LINQ. `Get` with filter criteria uses `SingleOrDefault` and throws `InvalidOperationException` when more than one record matches
-- **`SearchHandler`** &ndash; paginated search with filtering and sorting via LINQ. A search with no sort criteria orders by the entity's primary key so pages don't repeat or skip rows; keyless entity types page in an undefined order
-- **`FilterCriteriaExtensions`** &ndash; builds `Expression<Func<T, Boolean>>` predicates from `FilterCriteria` for use with `IQueryable`; `FilterOperation.Contains` maps to `String.Contains` (case sensitivity follows the EF provider/collation). See [Filtering](#filtering).
+- **`RetrievalHandler`** &ndash; retrieval by identifier or filter criteria using `DbSet.Find` and LINQ. See [Identifiers and unsaved changes](#identifiers-and-unsaved-changes). `Get` with filter criteria uses `SingleOrDefault` and throws `InvalidOperationException` when more than one record matches
+- **`SearchHandler`** &ndash; paginated search with filtering and sorting via LINQ. A search orders by its sort criteria and then by the entity's primary key, so pages don't repeat or skip rows; keyless entity types page in an undefined order
+- **Filtering** &ndash; the handlers build `Expression<Func<T, Boolean>>` predicates from `FilterCriteria` for their `IQueryable` queries; `FilterOperation.Contains` maps to `String.Contains` (case sensitivity follows the EF provider/collation); a value that is not a `String` is formatted in the invariant culture. See [Filtering](#filtering).
 
 ## Filtering
 
 - Filter values are sent to the database as parameters, the way EF treats variables captured in a LINQ query, so queries that differ only in their values share one compiled query and one database plan. A `null` value is compared with `IS NULL`.
 - `In` lists are parameterized collections, so the EF provider's collection setting applies. EF 10 sends each member as its own parameter, such as `IN (@Value1, @Value2)`; call `UseParameterizedCollectionMode(ParameterTranslationMode.Constant)` on the provider options to inline them instead.
-- Values are converted to the property's type: numbers are widened or narrowed (`Int64` for an `Int32` property; a fraction for an integer property throws `ArgumentException`), integers and names (case-insensitive) become enum values, and strings are parsed into `Guid`, `DateOnly`, `DateTime`, `DateTimeOffset` and similar types with the invariant culture. A value that cannot be converted throws `ArgumentException`.
+- Values are converted to the property's type: numbers are widened or narrowed (`Int64` for an `Int32` property; a fraction for an integer property throws `ArgumentException`), integers and names (case-insensitive) become enum values, and strings are parsed into `Guid`, `DateOnly`, `DateTime`, `DateTimeOffset` and similar types with the invariant culture. A `DateTime` for a `DateTimeOffset` property is read as UTC unless its `Kind` is `Local`, a `DateOnly` for a `DateTime` property is midnight, and a `DateTime` for a `DateOnly` property must be midnight. A value that cannot be converted throws `ArgumentException`.
 - `GreaterThan`, `GreaterThanOrEqual`, `LessThan` and `LessThanOrEqual` on enum properties compare the enum's underlying number. They throw `NotSupportedException` when the model stores the enum as something other than a number, such as with `HasConversion<String>()`, because the database would compare the stored names instead. `Equal`, `NotEqual` and `In` work for any storage.
+- The same operations on `String` properties compare text by the database's collation. On types with no order, such as `Boolean`, they throw `ArgumentException`.
 - `In` takes any collection; each member is converted as above. A `null` member matches `null` values of a nullable property and is ignored for a non-nullable one. A `String` value is a single value, not a collection of characters, unless the property is a `Char`.
 - Field names match the property with the same case first. When there is none, a case-insensitive match is used if exactly one property matches; when several do (such as `Url` and `URL`), `InvalidOperationException` is thrown.
+
+## Identifiers and unsaved changes
+
+`Get` by identifier converts the identifier to the record's primary key: numbers are converted (such as `Int32` for an `Int64` key), a value object such as `record struct OrderKey(Guid Value)` is unwrapped to its single property or the one named `Value`, and enums become numbers and back. For a composite key, the identifier needs a public property for each key property, with the same name ignoring case, such as `record struct LineKey(Int32 OrderId, Int32 Number)`. An identifier that cannot be converted throws `InvalidOperationException`.
+
+Before `SaveChanges`, reads in the same `DbContext` treat pending changes like this:
+
+- An entity deleted in the context is not returned by `Get`, `GetList` or `Search`.
+- An entity created in the context is returned by `Get` by identifier only.
+- Filters, sorts, pages and counts run in the database, so they use the saved values: `Search` still counts a deleted entity in its total, and a filtered `Get` that matches both a deleted and another record throws.
 
 ## Identifiers on create
 
@@ -32,13 +43,25 @@ When the key read back after `Add` is unset (`null`, or `0` / `Guid.Empty` for v
 
 ## Revising and deleting
 
-`Revise` and `Delete` look the record up by the primary key of the mapped record: first in the change tracker, then in the database through `DbSet.Find`. A missing record raises `RevisionException` / `PhysicalDeletionException`. Records read through `RetrievalHandler` or `SearchHandler` stay tracked, so `Get` &rarr; modify &rarr; `Revise` (or `Delete`) works whether or not the entity is mapped to a separate record type.
+`Revise` and `Delete` look the record up by the primary key of the mapped record: first in the change tracker, then in the database through `DbSet.Find`. A missing record raises `RevisionException` / `PhysicalDeletionException`. Records read through `RetrievalHandler` or `SearchHandler` stay tracked, so `Get` &rarr; modify &rarr; `Revise` (or `Delete`) works whether or not the entity is mapped to a separate record type. When the record type is the entity type, so records are returned without mapping, the handlers return a copy of the tracked record instead of the record itself, so a change to the entity is saved only when it is passed to `Revise`. The context still tracks the record as it was read, which `Revise` compares with. Owned types and the related records the context has loaded are copied with it, each tracked record once, so the copies refer to each other as the records do. A navigation that wasn't loaded stays empty on the copy, and lazy loading doesn't fill it. Keyless entity types are never tracked, so they are returned as read.
 
 `Revise` copies the mapped values onto the tracked record with `PropertyValues.SetValues`, including owned references, so `SaveChanges` writes only the columns that differ. When the record was read in the same context, they are compared with the values read; otherwise with the values loaded by `Find`. Other navigations (collections, related entities) are not changed.
 
 Concurrency tokens are honoured. The token value on the revised or deleted entity is taken as the value the caller read: it becomes the original value in the `WHERE` clause, whether or not the record was read in the same context, so a store-generated token such as `rowversion` detects changes made since the caller's read. Conflicts surface as `DbUpdateConcurrencyException` from `SaveChanges`. Because the entity's token is the expected value, an application-managed token must not be changed on the entity before `Revise`; set its new value in the database or in a `SavingChanges` handler instead. Shadow-property tokens cannot be read from the entity: they are checked against the value read in the same context, and not checked at all when `Find` loads the record.
 
-Revising a batch with `Revise(IEnumerable<TDomainEntity>, ...)` loads every untracked record in one query when the record has a single-column key, instead of one `Find` per entity.
+Revising a batch with `Revise(IEnumerable<TDomainEntity>, ...)` loads the untracked records with one query per 1,000 entities when the record has a single-column key, instead of one `Find` per entity.
+
+Upgrading to 10.6.0:
+
+- When the record type is the entity type, `Get`, `GetList` and `Search` return copies of the records the context tracks, with copies of the related records it has loaded. Navigations that weren't loaded are not lazy-loaded on the copies. They used to return the tracked records, so a change to a returned entity was saved by the next `SaveChanges` even if it was never passed to `Revise`. Code that relied on that has to call `Revise`.
+- A search with sort criteria also orders by the primary key, so rows with equal sort values no longer repeat or go missing between pages.
+- `Get`, `GetList` and `Search` no longer return an entity that was deleted in the same context and not yet saved.
+- `Get` by identifier accepts identifiers of another type than the key: other numeric types, value objects, and composite identifiers. They used to throw `ArgumentException`. See [Identifiers and unsaved changes](#identifiers-and-unsaved-changes).
+- Range filters on `String` properties work, and on types with no order, such as `Boolean`, throw `ArgumentException`. Both used to throw `InvalidOperationException`.
+- `DateTime` filter values work on `DateTimeOffset` and `DateOnly` properties, and `DateOnly` values on `DateTime` properties.
+- `Create`, `Revise` and `Delete` throw `RecordMappingException<TDomainEntity, TRecord>` (an `InvalidOperationException`) naming both types when the mapper returns `null`. `Create` used to throw an `InvalidOperationException` without a message, and `Revise` and `Delete` reported that the record does not exist.
+- `Contains` formats values that are not strings in the invariant culture instead of the current one.
+- A batch `Revise` sends the keys it loads as parameters, in queries of up to 1,000 keys to stay under database limits. They used to be inlined as literals, so every distinct set of keys compiled a new query and added a database plan.
 
 Upgrading to 10.5.0:
 

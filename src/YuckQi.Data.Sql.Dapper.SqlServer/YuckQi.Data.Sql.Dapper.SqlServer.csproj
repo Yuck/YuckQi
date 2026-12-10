@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <Description>An implementation of YuckQi.Data for MSSQL databases using Dapper.</Description>
+    <PackageTags>$(PackageTags);repository;data-access;sql;dapper;sqlserver;mssql</PackageTags>
     <Product>YuckQi.Data</Product>
   </PropertyGroup>
 

@@ -229,12 +229,59 @@ public class FilterCriteriaExtensionTests
     }
 
     [Test]
-    public void ToFilterDefinition_WithEmptyCollection_ReturnsEmptyAndFilter()
+    public void ToFilterDefinition_WithEmptyCollection_ReturnsEmptyFilter()
     {
-        var criteria = Array.Empty<FilterCriteria>();
-        var definition = criteria.ToFilterDefinition<SurLaTableRecord>();
+        Assert.That(Render([]).ElementCount, Is.Zero);
+    }
 
-        Assert.That(definition, Is.Not.Null);
+    [TestCase("Identifier", "_id")]
+    [TestCase("Lines.Sku", "Lines.sku")]
+    [TestCase("Lines.0.Sku", "Lines.0.sku")]
+    [TestCase("Lines.sku", "Lines.sku")]
+    [TestCase("Labels.Color", "Labels.Color")]
+    [TestCase("Anything.Nested", "Anything.Nested")]
+    [TestCase("Raw.Nested", "Raw.Nested")]
+    [TestCase("Notes", "notes")]
+    [TestCase("notes", "notes")]
+    [TestCase("Breed", "breed")]
+    [TestCase("_t", "_t")]
+    public void ToFilterDefinition_WithKnownField_RendersElementName(String name, String expected)
+    {
+        var query = RenderAs<OrderDocument>([new FilterCriteria(name, "ABC")]);
+
+        Assert.That(query.Elements.Single().Name, Is.EqualTo(expected));
+    }
+
+    [TestCase("Customer")]
+    [TestCase("name")]
+    [TestCase("Lines.Missing")]
+    [TestCase("")]
+    public void ToFilterDefinition_WithUnknownField_ThrowsArgumentException(String name)
+    {
+        var criteria = new[] { new FilterCriteria(name, "ABC") };
+
+        Assert.Throws<ArgumentException>(() => criteria.ToFilterDefinition<OrderDocument>());
+    }
+
+    [Test]
+    public void ToFilterDefinition_WithMomentField_ComparesInstants()
+    {
+        var utc = new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc);
+        var moments = new Object[] { utc, DateTime.SpecifyKind(utc, DateTimeKind.Unspecified), utc.ToLocalTime(), new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.FromHours(2)) };
+
+        using (Assert.EnterMultipleScope())
+        {
+            foreach (var moment in moments)
+            {
+                Assert.That(RenderAs<OrderDocument>([new FilterCriteria("Moment", moment)])["Moment.DateTime"].ToUniversalTime(), Is.EqualTo(utc));
+                Assert.That(RenderAs<OrderDocument>([new FilterCriteria("ShippedAt", FilterOperation.GreaterThan, moment)])["ShippedAt.DateTime"]["$gt"].ToUniversalTime(), Is.EqualTo(utc));
+                Assert.That(RenderAs<OrderDocument>([new FilterCriteria("ShippedAt", FilterOperation.In, new[] { moment, null })])["ShippedAt.DateTime"]["$in"][0].ToUniversalTime(), Is.EqualTo(utc));
+            }
+
+            Assert.That(RenderAs<OrderDocument>([new FilterCriteria("Text", utc)])["Text"].BsonType, Is.EqualTo(BsonType.String));
+            Assert.That(RenderAs<OrderDocument>([new FilterCriteria("Stamp", moments[3])])["Stamp"].ToUniversalTime(), Is.EqualTo(utc));
+            Assert.That(RenderAs<OrderDocument>([new FilterCriteria("ShippedAt", null)]).ToString(), Is.EqualTo("{ \"ShippedAt.DateTime\" : null }"));
+        }
     }
 
     [Test]
@@ -284,12 +331,12 @@ public class FilterCriteriaExtensionTests
 
     [Test]
     [SetCulture("de-DE")]
-    public void FilterCriteria_Contains_WithNonStringValue_UsesCurrentCulture()
+    public void FilterCriteria_Contains_WithNonStringValue_UsesInvariantCulture()
     {
         var criteria = new[] { new FilterCriteria("Name", FilterOperation.Contains, 1.5m) };
         var pattern = Render(criteria)["Name"].AsBsonRegularExpression.Pattern;
 
-        Assert.That(pattern, Is.EqualTo("1,5"));
+        Assert.That(pattern, Is.EqualTo(@"1\.5"));
     }
 
     [Test]
@@ -346,11 +393,50 @@ public class FilterCriteriaExtensionTests
 
     private static BsonDocument Render(IEnumerable<FilterCriteria> criteria)
     {
-        var definition = criteria.ToFilterDefinition<SurLaTableRecord>() ?? throw new InvalidOperationException();
-        var registry = BsonSerializer.SerializerRegistry;
-        var serializer = registry.GetSerializer<SurLaTableRecord>();
+        return RenderAs<SurLaTableRecord>(criteria);
+    }
 
-        return definition.Render(new RenderArgs<SurLaTableRecord>(serializer, registry));
+    private static BsonDocument RenderAs<TDocument>(IEnumerable<FilterCriteria> criteria)
+    {
+        var definition = criteria.ToFilterDefinition<TDocument>() ?? throw new InvalidOperationException();
+        var registry = BsonSerializer.SerializerRegistry;
+        var serializer = registry.GetSerializer<TDocument>();
+
+        return definition.Render(new RenderArgs<TDocument>(serializer, registry));
+    }
+
+    public class OrderLine
+    {
+        [BsonElement("sku")] public String? Sku { get; set; }
+    }
+
+    [BsonKnownTypes(typeof(PetOrderDocument))]
+    public class OrderDocument
+    {
+        public Object? Anything { get; set; }
+
+        public String? Id { get; set; }
+
+        public Dictionary<String, String>? Labels { get; set; }
+
+        public List<OrderLine>? Lines { get; set; }
+
+        public DateTimeOffset Moment { get; set; }
+
+        [BsonElement("notes")] public String? Notes { get; set; }
+
+        public BsonDocument? Raw { get; set; }
+
+        public DateTimeOffset? ShippedAt { get; set; }
+
+        public DateTime Stamp { get; set; }
+
+        [BsonRepresentation(BsonType.String)] public DateTimeOffset Text { get; set; }
+    }
+
+    public class PetOrderDocument : OrderDocument
+    {
+        [BsonElement("breed")] public String? Breed { get; set; }
     }
 
     public class SurLaTableRecord

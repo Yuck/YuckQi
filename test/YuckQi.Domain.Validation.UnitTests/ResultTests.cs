@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using YuckQi.Domain.Validation.Abstract.Interfaces;
 
 namespace YuckQi.Domain.Validation.UnitTests;
 
@@ -325,5 +326,22 @@ public class ResultTests
 
         Assert.That(copy.Detail, Is.EqualTo(original.Detail));
         Assert.That(copy.Content, Is.EqualTo(original.Content));
+    }
+
+    [Test]
+    public void NonGenericResult_HasResultCode_FindsCode()
+    {
+        var result = new Result([new ResultDetail("test", ResultCode.NotFound)]);
+
+        Assert.That(result.HasResultCode(ResultCode.NotFound), Is.True);
+        Assert.That(result.HasResultCode(ResultCode.InvalidRequestDetail), Is.False);
+    }
+
+    [Test]
+    public void ResultInterface_IsCovariant()
+    {
+        IResult<Object> result = new Result<String>("test");
+
+        Assert.That(result.Content, Is.EqualTo("test"));
     }
 }

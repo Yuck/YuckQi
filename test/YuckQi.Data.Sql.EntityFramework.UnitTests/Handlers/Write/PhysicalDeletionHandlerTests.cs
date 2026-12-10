@@ -11,6 +11,20 @@ namespace YuckQi.Data.Sql.EntityFramework.UnitTests.Handlers.Write;
 public class PhysicalDeletionHandlerTests
 {
     [Test]
+    public async Task Delete_WhenMappingReturnsNull_ThrowsRecordMappingException()
+    {
+        var options = new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var context = new TestDbContext(options);
+        var handler = new PhysicalDeletionHandler<Customer, Int32, TestDbContext, CustomerRecord>(new Mock<IMapper>().Object);
+        var entity = new Customer { Identifier = 1, Name = "Ada" };
+
+        var exception = Assert.Throws<RecordMappingException<Customer, CustomerRecord>>(() => handler.Delete(entity, context));
+        await Assert.ThrowsAsync<RecordMappingException<Customer, CustomerRecord>>(() => handler.Delete(entity, context, CancellationToken.None));
+
+        Assert.That(exception?.Message, Does.Contain(nameof(Customer)).And.Contain(nameof(CustomerRecord)));
+    }
+
+    [Test]
     public void DefaultConstructor_CreatesInstance()
     {
         var handler = new PhysicalDeletionHandler<SurLaTableRecord, Int32, TestDbContext>();

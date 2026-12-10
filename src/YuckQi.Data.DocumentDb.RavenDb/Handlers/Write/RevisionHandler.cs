@@ -16,6 +16,7 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
 {
     public override IEnumerable<TDomainEntity> Revise(IEnumerable<TDomainEntity> entities, TScope? scope)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         return Task.Run(() => Revise(entities, scope, CancellationToken.None)).GetAwaiter().GetResult();
@@ -23,6 +24,7 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
 
     public override async Task<IEnumerable<TDomainEntity>> Revise(IEnumerable<TDomainEntity> entities, TScope? scope, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(scope);
 
         typeof(TDocument).ThrowIfSessionMismatch(scope);
@@ -32,7 +34,7 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
             return list;
 
         var documents = MapToDocuments(list);
-        var ids = list.Select(t => t.Identifier.ToDocumentId()).ToList();
+        var ids = list.Select(t => t.Identifier.ToDocumentId(typeof(TDocument), scope.Advanced.DocumentStore.Conventions)).ToList();
         var distinct = new HashSet<String>(StringComparer.OrdinalIgnoreCase);
 
         for (var i = 0; i < list.Count; i++)
@@ -74,7 +76,7 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
         typeof(TDocument).ThrowIfSessionMismatch(scope);
 
         var document = MapToData(entity) ?? throw new InvalidOperationException($"Failed to map {typeof(TDomainEntity).Name} entity to {typeof(TDocument).Name} document.");
-        var target = await scope.LoadAsync<TDocument>(entity.Identifier.ToDocumentId(), cancellationToken);
+        var target = await scope.LoadAsync<TDocument>(entity.Identifier.ToDocumentId(typeof(TDocument), scope.Advanced.DocumentStore.Conventions), cancellationToken);
         if (target is null)
             return false;
 
@@ -102,11 +104,11 @@ public class RevisionHandler<TDomainEntity, TIdentifier, TScope, TDocument>(Revi
 
         ThrowIfTracked(entity, document, target, scope);
 
-        var id = entity.Identifier.ToDocumentId();
+        var id = entity.Identifier.ToDocumentId(typeof(TDocument), scope.Advanced.DocumentStore.Conventions);
         var metadata = scope.Advanced.GetMetadataFor(target).ToList();
         var changeVector = scope.Advanced.GetChangeVectorFor(target) ?? String.Empty;
 
-        document.SetDocumentId(entity.Identifier);
+        document.SetDocumentId(entity.Identifier, scope.Advanced.DocumentStore.Conventions);
 
         scope.Advanced.Evict(target);
 

@@ -11,13 +11,37 @@ using YuckQi.Domain.ValueObjects.Extensions;
 
 namespace YuckQi.Data.Sql.Dapper.MySql;
 
-public class SqlGenerator<TRecord> : ISqlGenerator
+public class SqlGenerator<TRecord> : ISqlGenerator<TRecord>
 {
+    private static readonly DbTypeMap DefaultDbTypeMap = new(new Dictionary<Type, DbType>
+    {
+        { typeof(Boolean), DbType.Boolean },
+        { typeof(Byte), DbType.Byte },
+        { typeof(Byte[]), DbType.Binary },
+        { typeof(DateOnly), DbType.Date },
+        { typeof(DateTime), DbType.DateTime },
+        { typeof(DateTimeOffset), DbType.DateTimeOffset },
+        { typeof(Decimal), DbType.Decimal },
+        { typeof(Double), DbType.Double },
+        { typeof(Guid), DbType.Guid },
+        { typeof(Int16), DbType.Int16 },
+        { typeof(Int32), DbType.Int32 },
+        { typeof(Int64), DbType.Int64 },
+        { typeof(Single), DbType.Single },
+        { typeof(String), DbType.AnsiString },
+        { typeof(TimeOnly), DbType.Time }
+    });
+
+    private static readonly FilterParameterNames ParameterNames = new();
     private readonly RecordSchema<TRecord> _schema = RecordSchema<TRecord>.Default;
 
-    public IReadOnlyDictionary<Type, DbType> DbTypeMap => DbTypes.Default;
+    public AffectedRowsRetrieval AffectedRowsRetrieval => AffectedRowsRetrieval.CommandResult;
+
+    public DbTypeMap DbTypeMap => DefaultDbTypeMap;
 
     public GeneratedKeyRetrieval GeneratedKeyRetrieval => GeneratedKeyRetrieval.Scalar;
+
+    public Int32? ParameterLimit => null;
 
     public ParameterNaming ParameterNaming => ParameterNaming.PropertyName;
 
@@ -79,6 +103,10 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         var values = $"values ({parameters});";
         if (key is null)
             return CombineSql(insert, values);
+
+        var keyType = _schema.GetKeyValueType(key);
+        if (Type.GetTypeCode(keyType) is not (>= TypeCode.SByte and <= TypeCode.Decimal))
+            throw new InvalidOperationException($"{typeof(TRecord).Name}.{key.Name} is a generated key of type {keyType.Name}, but MySQL can only return an AUTO_INCREMENT number. Assign the key before creating the entity instead.");
 
         var reset = "do last_insert_id(0);";
         var select = "select nullif(last_insert_id(), 0);";
@@ -167,10 +195,13 @@ public class SqlGenerator<TRecord> : ISqlGenerator
             return BuildInSql(column, criteria.GetInValues(), index);
 
         var comparison = BuildComparison(criteria.Value, criteria.Operation);
-        var parameter = criteria.Value is not null ? BuildParameterSql(FilterParameterNames.ForCriterion(index)) : "null";
+        var parameter = criteria.Value is not null ? BuildParameterSql(ParameterNames.ForCriterion(index)) : "null";
 
         if (criteria.Operation == FilterOperation.Contains)
-            return $"(lower(convert({column} using utf8mb4)) {comparison} lower({parameter}) escape '\\\\')";
+            return $"(lower(convert({column} using utf8mb4)) collate utf8mb4_bin {comparison} lower({parameter}) escape x'5c')";
+
+        if (criteria is { Operation: FilterOperation.NotEqual, Value: not null } && ! _schema.IsRequired(_schema.GetProperty(criteria.FieldName)))
+            return $"({column} {comparison} {parameter} or {column} is null)";
 
         return $"({column} {comparison} {parameter})";
     }
@@ -182,7 +213,7 @@ public class SqlGenerator<TRecord> : ISqlGenerator
 
     private static String BuildInSql(String column, IReadOnlyList<Object?> values, Int32 index)
     {
-        var parameters = values.Select((value, i) => value is not null ? BuildParameterSql(FilterParameterNames.ForElement(index, i)) : null).OfType<String>().ToArray();
+        var parameters = values.Select((value, i) => value is not null ? BuildParameterSql(ParameterNames.ForElement(index, i)) : null).OfType<String>().ToArray();
         var set = parameters.Length != 0 ? String.Join(",", parameters) : "null";
 
         if (parameters.Length == values.Count)
@@ -205,22 +236,27 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         return $"where {filter}";
     }
 
-    private String BuildOrderSql(IEnumerable<SortCriteria> sort)
+    private String BuildOrderSql(IReadOnlyCollection<SortCriteria> sort)
     {
-        var sorting = String.Join(", ", sort.Select(t => $"{BuildColumnSql(t.Expression)}{(t.Order == SortOrder.Descending ? " desc" : String.Empty)}"));
-        if (! String.IsNullOrWhiteSpace(sorting))
-            return $"order by {sorting}";
+        var sorted = sort.Select(t => _schema.GetProperty(t.Expression)).ToHashSet();
+        var keys = _schema.KeyProperties.Where(t => ! sorted.Contains(t)).Select(BuildColumnSql);
+        var columns = String.Join(", ", sort.Select(BuildSortSql).Concat(keys));
+        if (String.IsNullOrWhiteSpace(columns))
+            return String.Empty;
 
-        var keys = String.Join(", ", _schema.KeyProperties.Select(t => QuoteIdentifier(_schema.GetColumnName(t))));
-        if (! String.IsNullOrWhiteSpace(keys))
-            return $"order by {keys}";
-
-        return String.Empty;
+        return $"order by {columns}";
     }
 
     private static String BuildParameterSql(String name)
     {
         return $"@{name}";
+    }
+
+    private String BuildSortSql(SortCriteria criteria)
+    {
+        var column = BuildColumnSql(criteria.Expression);
+
+        return criteria.Order == SortOrder.Descending ? $"{column} desc" : column;
     }
 
     private String BuildTableSql()

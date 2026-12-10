@@ -44,4 +44,15 @@ public class ResultCodeJsonConverterTests
         Assert.That(json, Is.EqualTo("{\"A\":null}"));
         Assert.That(copy, Is.EqualTo(example));
     }
+
+    [Test]
+    public void ResultCode_AsDictionaryKey_CanRoundTrip()
+    {
+        var original = new Dictionary<ResultCode, Int32> { [new ResultCode("a")] = 1, [new ResultCode("b")] = 2 };
+        var json = JsonSerializer.Serialize(original, _options);
+        var copy = JsonSerializer.Deserialize<Dictionary<ResultCode, Int32>>(json, _options);
+
+        Assert.That(json, Is.EqualTo("{\"a\":1,\"b\":2}"));
+        Assert.That(copy, Is.EqualTo(original));
+    }
 }

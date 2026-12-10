@@ -1,3 +1,4 @@
+using System.Globalization;
 using NUnit.Framework;
 using YuckQi.Data.Sorting;
 
@@ -170,6 +171,33 @@ public class SortCriteriaExtensionsTests
         var sort = new[] { new SortCriteria(expression, SortOrder.Ascending) };
 
         Assert.Throws<ArgumentException>(() => source.OrderBy(sort));
+    }
+
+    [TestCase("en-US")]
+    [TestCase("sv-SE")]
+    [TestCase("tr-TR")]
+    public void OrderBy_WithStrings_UsesOrdinalOrderInEveryCulture(String culture)
+    {
+        var source = new[] { "b", "A", "a", "B" }.Select(t => new SortableEntity(1, t)).ToArray().AsQueryable();
+        var previous = CultureInfo.CurrentCulture;
+
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+
+            var ascending = source.OrderBy([new SortCriteria("Value", SortOrder.Ascending), new SortCriteria("Name", SortOrder.Ascending)]).Select(t => t.Name).ToList();
+            var descending = source.OrderBy([new SortCriteria("Name", SortOrder.Descending)]).Select(t => t.Name).ToList();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(ascending, Is.EqualTo(new[] { "A", "B", "a", "b" }));
+                Assert.That(descending, Is.EqualTo(new[] { "b", "a", "B", "A" }));
+            }
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 
     private sealed class SortableEntity(Int32 value, String name, String? city = "", Int32? rank = null)

@@ -11,6 +11,8 @@ namespace YuckQi.Data.Sql.EntityFramework.Filtering.Extensions;
 
 internal static class FilterCriteriaExtensions
 {
+    private static readonly MethodInfo CompareMethod = typeof(String).GetMethod(nameof(String.Compare), [typeof(String), typeof(String)]) ?? throw new MissingMethodException(nameof(String), nameof(String.Compare));
+
     private static readonly MethodInfo ContainsMethod = typeof(String).GetMethod(nameof(String.Contains), [typeof(String)]) ?? throw new MissingMethodException(nameof(String), nameof(String.Contains));
 
     private static readonly MethodInfo EnumerableContainsMethod = typeof(Enumerable).GetMethods(BindingFlags.Public | BindingFlags.Static).Single(t => t.Name == nameof(Enumerable.Contains) && t.GetParameters().Length == 2);
@@ -50,6 +52,15 @@ internal static class FilterCriteriaExtensions
 
         if (type == typeof(DateTime) && value is String date)
             return ToDateTime(date);
+
+        if (type == typeof(DateTime) && value is DateOnly day)
+            return day.ToDateTime(TimeOnly.MinValue);
+
+        if (type == typeof(DateOnly) && value is DateTime moment)
+            return ToDateOnly(moment);
+
+        if (type == typeof(DateTimeOffset) && value is DateTime instant)
+            return ToDateTimeOffset(instant);
 
         if (value is IConvertible && typeof(IConvertible).IsAssignableFrom(type))
             return ChangeConvertibleType(value, type);
@@ -164,12 +175,20 @@ internal static class FilterCriteriaExtensions
         if (value is null)
             throw new ArgumentException($"{nameof(value)} is required for {nameof(FilterOperation.Contains)}.");
 
-        var text = Convert.ToString(value) ?? String.Empty;
+        var text = Convert.ToString(value, CultureInfo.InvariantCulture) ?? String.Empty;
         var instance = property.Type == typeof(String)
                            ? (Expression) property
                            : Expression.Call(property, nameof(ToString), Type.EmptyTypes);
 
         return Expression.Call(instance, ContainsMethod, ToValueExpression(text, typeof(String)));
+    }
+
+    private static DateOnly ToDateOnly(DateTime value)
+    {
+        if (value.TimeOfDay != TimeSpan.Zero)
+            throw new InvalidCastException();
+
+        return DateOnly.FromDateTime(value);
     }
 
     private static DateTime ToDateTime(String text)
@@ -179,6 +198,14 @@ internal static class FilterCriteriaExtensions
             return value.ToUniversalTime();
 
         return value;
+    }
+
+    private static DateTimeOffset ToDateTimeOffset(DateTime value)
+    {
+        if (value.Kind == DateTimeKind.Local)
+            return new DateTimeOffset(value.ToUniversalTime());
+
+        return new DateTimeOffset(value, TimeSpan.Zero);
     }
 
     private static Expression ToExpression(FilterCriteria criteria, ParameterExpression parameter, IModel model)
@@ -251,7 +278,17 @@ internal static class FilterCriteriaExtensions
         var orderable = ToOrderableType(type);
         var value = ToOrderableValue(ToValue(criteria.Value, type, criteria.FieldName), orderable);
 
-        return compare(ToType(property, orderable), ToValueExpression(value, orderable));
+        if (orderable == typeof(String))
+            return value is null ? Expression.Constant(false) : compare(Expression.Call(CompareMethod, property, ToValueExpression(value, orderable)), Expression.Constant(0));
+
+        try
+        {
+            return compare(ToType(property, orderable), ToValueExpression(value, orderable));
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw new ArgumentException($"Range filters on '{criteria.FieldName}' are not supported: {(Nullable.GetUnderlyingType(type) ?? type).Name} values have no order.", exception);
+        }
     }
 
     private static Expression ToType(Expression expression, Type type)

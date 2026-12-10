@@ -7,6 +7,7 @@ using YuckQi.Data.Sql.Dapper.Schema.Attributes;
 using YuckQi.Data.Sql.Dapper.UnitTests.Fakes;
 using YuckQi.Data.Sql.Dapper.UnitTests.Models;
 using YuckQi.Domain.Entities.Abstract;
+using YuckQi.Domain.Entities.Abstract.Interfaces;
 
 namespace YuckQi.Data.Sql.Dapper.UnitTests.Schema;
 
@@ -260,6 +261,21 @@ public class RecordParametersTests
     }
 
     [Test]
+    public void GetGeneratedKeyProperty_WithRegisteredTypeHandler_IsStillGenerated()
+    {
+        try
+        {
+            SqlMapper.AddTypeHandler(new LedgerKeyHandler());
+
+            Assert.That(RecordSchema<LedgerRecord>.Default.GeneratedKeyProperty?.Name, Is.EqualTo("Id"));
+        }
+        finally
+        {
+            SqlMapper.ResetTypeHandlers();
+        }
+    }
+
+    [Test]
     public void ForKey_WithUnwrappableIdentifier_ThrowsDescriptiveInvalidOperationException()
     {
         var exception = Assert.Throws<InvalidOperationException>(() => CreateParameters<OrderRecord>().ForKey(new AmbiguousKey(OrderMapping.OrderId, 2)));
@@ -468,5 +484,124 @@ public class RecordParametersTests
         {
             parameter.Value = value.Value;
         }
+    }
+
+    [Test]
+    public void ForKey_WithIdentifierExposingHasValue_BindsItsOtherProperty()
+    {
+        var parameters = CreateParameters<NumberedRecord>().ForKey(new NumberedRecordKey(7));
+
+        Assert.That(parameters.Get<Int32>("Id"), Is.EqualTo(7));
+    }
+
+    [Test]
+    public void ForUpdate_WithDbTypeMap_BindsUnsignedValuesAsWiderSignedTypes()
+    {
+        var map = new Dictionary<Type, DbType> { { typeof(SByte), DbType.Int16 }, { typeof(UInt16), DbType.Int32 }, { typeof(UInt32), DbType.Int64 }, { typeof(UInt64), DbType.Decimal } };
+        var record = new UnsignedRecord { Id = UInt32.MaxValue, Level = -1, Rank = UInt16.MaxValue, Total = UInt64.MaxValue };
+        var bound = Bind(CreateParameters<UnsignedRecord>(map).ForUpdate(record));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(bound.Parameter("Id").DbType, Is.EqualTo(DbType.Int64));
+            Assert.That(bound.ValueOf("Id"), Is.TypeOf<Int64>().And.EqualTo(4294967295L));
+            Assert.That(bound.Parameter("Level").DbType, Is.EqualTo(DbType.Int16));
+            Assert.That(bound.ValueOf("Level"), Is.TypeOf<Int16>().And.EqualTo((Int16) (-1)));
+            Assert.That(bound.Parameter("Rank").DbType, Is.EqualTo(DbType.Int32));
+            Assert.That(bound.ValueOf("Rank"), Is.TypeOf<Int32>().And.EqualTo(65535));
+            Assert.That(bound.Parameter("Total").DbType, Is.EqualTo(DbType.Decimal));
+            Assert.That(bound.ValueOf("Total"), Is.TypeOf<Decimal>().And.EqualTo(18446744073709551615M));
+        }
+    }
+
+    [Test]
+    public void ForUpdate_WithUInt64MappedToInt64_ThrowsWhenValueDoesNotFit()
+    {
+        var map = new Dictionary<Type, DbType> { { typeof(UInt64), DbType.Int64 } };
+        var parameters = CreateParameters<UnsignedRecord>(map);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(parameters.ForUpdate(new UnsignedRecord { Total = 5 }).Get<Object>("Total"), Is.TypeOf<Int64>());
+            Assert.Throws<OverflowException>(() => parameters.ForUpdate(new UnsignedRecord { Total = UInt64.MaxValue }));
+        }
+    }
+
+    [Test]
+    public void ForUpdate_WithMapThatConvertsOffsets_BindsUtc()
+    {
+        var map = new DbTypeMap(new Dictionary<Type, DbType>()) { ConvertsOffsetsToUtc = true };
+        var moment = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.FromHours(2));
+        var parameters = new RecordParameters<MomentRecord>(RecordSchema<MomentRecord>.Default, map).ForUpdate(new MomentRecord { Id = 1, OccurredAt = moment });
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(parameters.Get<DateTimeOffset>("OccurredAt"), Is.EqualTo(moment));
+            Assert.That(parameters.Get<DateTimeOffset>("OccurredAt").Offset, Is.EqualTo(TimeSpan.Zero));
+        }
+    }
+
+    [TestCase(DbType.DateTime2, DbType.DateTime2)]
+    [TestCase(DbType.DateTime, DbType.Object)]
+    public void ForUpdate_WithMappedDateTime_BindsDateTime2Only(DbType mapped, DbType expected)
+    {
+        var map = new Dictionary<Type, DbType> { { typeof(DateTime), mapped } };
+        var bound = Bind(CreateParameters<MomentRecord>(map).ForUpdate(new MomentRecord { Id = 1, RecordedAt = new DateTime(2026, 1, 2) }));
+
+        Assert.That(bound.Parameter("RecordedAt").DbType, Is.EqualTo(expected));
+    }
+
+    public readonly record struct LedgerKey(Int32 Value);
+
+    public class LedgerRecord
+    {
+        public LedgerKey Id { get; set; }
+
+        public String Name { get; set; } = String.Empty;
+    }
+
+    private sealed class LedgerKeyHandler : SqlMapper.TypeHandler<LedgerKey>
+    {
+        public override LedgerKey Parse(Object value)
+        {
+            return new LedgerKey(Convert.ToInt32(value));
+        }
+
+        public override void SetValue(IDbDataParameter parameter, LedgerKey value)
+        {
+            parameter.Value = value.Value;
+        }
+    }
+
+    public class MomentRecord
+    {
+        public Int32 Id { get; set; }
+
+        public DateTimeOffset OccurredAt { get; set; }
+
+        public DateTime RecordedAt { get; set; }
+    }
+
+    public class NumberedRecord
+    {
+        public Int32 Id { get; set; }
+
+        public String Name { get; set; } = String.Empty;
+    }
+
+    public readonly record struct NumberedRecordKey(Int32 Number) : IIdentifier
+    {
+        public Boolean HasValue => Number > 0;
+    }
+
+    public class UnsignedRecord
+    {
+        public UInt32 Id { get; set; }
+
+        public SByte Level { get; set; }
+
+        public UInt16 Rank { get; set; }
+
+        public UInt64 Total { get; set; }
     }
 }

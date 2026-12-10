@@ -1,29 +1,29 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
-using YuckQi.Domain.Validation.JsonConverters.Internal;
+using YuckQi.Domain.Validation.JsonConverters.Abstract;
 
 namespace YuckQi.Domain.Validation.JsonConverters;
 
-public class ResultJsonConverter : JsonConverter<Result>
+public class ResultJsonConverter : ResultJsonConverterBase<Result>
 {
     public override Result Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        JsonPropertyHelper.EnsureTokenType(ref reader, JsonTokenType.StartObject, typeToConvert);
+        EnsureTokenType(ref reader, JsonTokenType.StartObject, typeToConvert);
 
+        var names = CreatePropertyNames(options);
         var detail = default(IReadOnlyCollection<ResultDetail>);
 
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
-            var name = reader.GetString();
+            var name = ReadName(ref reader, names, typeToConvert);
 
             reader.Read();
 
-            if (JsonPropertyHelper.IsName(options, name, nameof(Result.Detail)))
-                detail = ResultDetailJsonConverter.ReadCollection(ref reader, options);
-            else if (JsonPropertyHelper.IsName(options, name, nameof(Result.IsValid)))
+            if (IsName(options, name, nameof(Result.Detail)))
+                detail = ReadDetailCollection(ref reader, options);
+            else if (IsName(options, name, nameof(Result.IsValid)))
                 reader.Skip();
             else
-                JsonPropertyHelper.SkipUnmapped(ref reader, options, name, typeToConvert);
+                SkipUnmapped(ref reader, options, name, typeToConvert);
         }
 
         return new Result(detail);
@@ -37,40 +37,32 @@ public class ResultJsonConverter : JsonConverter<Result>
 
         writer.WriteEndObject();
     }
-
-    internal static void WriteDetailAndIsValid(Utf8JsonWriter writer, Result value, JsonSerializerOptions options)
-    {
-        writer.WritePropertyName(JsonPropertyHelper.GetName(options, nameof(Result.Detail)));
-
-        ResultDetailJsonConverter.WriteCollection(writer, value.Detail, options);
-
-        JsonPropertyHelper.WriteValue(writer, options, nameof(Result.IsValid), value.IsValid);
-    }
 }
 
-public class ResultJsonConverter<T> : JsonConverter<Result<T>>
+public class ResultJsonConverter<T> : ResultJsonConverterBase<Result<T>>
 {
     public override Result<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        JsonPropertyHelper.EnsureTokenType(ref reader, JsonTokenType.StartObject, typeToConvert);
+        EnsureTokenType(ref reader, JsonTokenType.StartObject, typeToConvert);
 
+        var names = CreatePropertyNames(options);
         var content = default(T);
         var detail = default(IReadOnlyCollection<ResultDetail>);
 
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
-            var name = reader.GetString();
+            var name = ReadName(ref reader, names, typeToConvert);
 
             reader.Read();
 
-            if (JsonPropertyHelper.IsName(options, name, nameof(Result<T>.Content)))
-                content = JsonPropertyHelper.ReadValue<T>(ref reader, options);
-            else if (JsonPropertyHelper.IsName(options, name, nameof(Result<T>.Detail)))
-                detail = ResultDetailJsonConverter.ReadCollection(ref reader, options);
-            else if (JsonPropertyHelper.IsName(options, name, nameof(Result<T>.IsValid)))
+            if (IsName(options, name, nameof(Result<T>.Content)))
+                content = ReadValue<T>(ref reader, options);
+            else if (IsName(options, name, nameof(Result<T>.Detail)))
+                detail = ReadDetailCollection(ref reader, options);
+            else if (IsName(options, name, nameof(Result<T>.IsValid)))
                 reader.Skip();
             else
-                JsonPropertyHelper.SkipUnmapped(ref reader, options, name, typeToConvert);
+                SkipUnmapped(ref reader, options, name, typeToConvert);
         }
 
         return new Result<T>(content, detail);
@@ -80,9 +72,9 @@ public class ResultJsonConverter<T> : JsonConverter<Result<T>>
     {
         writer.WriteStartObject();
 
-        JsonPropertyHelper.WriteValue(writer, options, nameof(Result<T>.Content), value.Content);
+        WriteValue(writer, options, nameof(Result<T>.Content), value.Content);
 
-        ResultJsonConverter.WriteDetailAndIsValid(writer, value, options);
+        WriteDetailAndIsValid(writer, value, options);
 
         writer.WriteEndObject();
     }

@@ -1,5 +1,7 @@
 using System.Data;
 using NUnit.Framework;
+using YuckQi.Data.Exceptions;
+using YuckQi.Data.Filtering;
 using YuckQi.Data.Sql.Dapper.Handlers.Read;
 using YuckQi.Data.Sql.Dapper.Handlers.Write;
 using YuckQi.Data.Sql.Dapper.Schema.Attributes;
@@ -17,7 +19,7 @@ public class WriteHandlerTests
     [Test]
     public void Create_WithValueObjectIdentifier_SendsGeneratedInsertWithRecordValues()
     {
-        var connection = new RecordingDbConnection();
+        var connection = new RecordingDbConnection { ScalarResult = 1 };
         var handler = new CreationHandler<Order, OrderKey, IDbTransaction, OrderRecord>(Generator, null, OrderMapping.CreateMapper());
 
         var result = handler.Create(OrderMapping.CreateOrder(), connection.BeginRecordingTransaction());
@@ -43,7 +45,7 @@ public class WriteHandlerTests
     public async Task CreateAsync_WithValueObjectIdentifier_PassesCancellationToken()
     {
         using var source = new CancellationTokenSource();
-        var connection = new RecordingDbConnection();
+        var connection = new RecordingDbConnection { ScalarResult = 1 };
         var handler = new CreationHandler<Order, OrderKey, IDbTransaction, OrderRecord>(Generator, null, OrderMapping.CreateMapper());
 
         var result = await handler.Create(OrderMapping.CreateOrder(), connection.BeginRecordingTransaction(), source.Token);
@@ -91,6 +93,23 @@ public class WriteHandlerTests
     }
 
     [Test]
+    public void GetList_WithMoreValuesThanParameterLimit_BindsOneJsonParameter()
+    {
+        var connection = new RecordingDbConnection();
+        var handler = new RetrievalHandler<Ticket, Int32, IDbTransaction>(new SqlGenerator<Ticket>());
+
+        handler.GetList([new FilterCriteria("Identifier", FilterOperation.In, Enumerable.Range(1, 3000).ToArray())], connection.BeginRecordingTransaction());
+
+        var command = connection.Commands.Single();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(command.CommandText, Does.Contain("openjson(@p0)"));
+            Assert.That(command.ParameterNames, Is.EqualTo(new[] { "p0" }));
+        }
+    }
+
+    [Test]
     public void Get_WithIdentifierConverter_BindsConvertedKey()
     {
         var connection = new RecordingDbConnection();
@@ -104,7 +123,7 @@ public class WriteHandlerTests
     [Test]
     public void Revise_WithValueObjectIdentifier_SendsGeneratedUpdateWithRecordValues()
     {
-        var connection = new RecordingDbConnection();
+        var connection = new RecordingDbConnection { ScalarResult = 1 };
         var handler = new RevisionHandler<Order, OrderKey, IDbTransaction, OrderRecord>(Generator, null, OrderMapping.CreateMapper());
 
         handler.Revise(OrderMapping.CreateOrder(), connection.BeginRecordingTransaction());
@@ -126,7 +145,7 @@ public class WriteHandlerTests
     public async Task ReviseAsync_WithValueObjectIdentifier_PassesCancellationToken()
     {
         using var source = new CancellationTokenSource();
-        var connection = new RecordingDbConnection();
+        var connection = new RecordingDbConnection { ScalarResult = 1 };
         var handler = new RevisionHandler<Order, OrderKey, IDbTransaction, OrderRecord>(Generator, null, OrderMapping.CreateMapper());
 
         await handler.Revise(OrderMapping.CreateOrder(), connection.BeginRecordingTransaction(), source.Token);
@@ -137,7 +156,7 @@ public class WriteHandlerTests
     [Test]
     public void Delete_WithValueObjectIdentifier_SendsGeneratedDeleteWithKeyOnly()
     {
-        var connection = new RecordingDbConnection();
+        var connection = new RecordingDbConnection { ScalarResult = 1 };
         var handler = new PhysicalDeletionHandler<Order, OrderKey, IDbTransaction, OrderRecord>(Generator, OrderMapping.CreateMapper());
 
         handler.Delete(OrderMapping.CreateOrder(), connection.BeginRecordingTransaction());
@@ -156,7 +175,7 @@ public class WriteHandlerTests
     public async Task DeleteAsync_WithValueObjectIdentifier_PassesCancellationToken()
     {
         using var source = new CancellationTokenSource();
-        var connection = new RecordingDbConnection();
+        var connection = new RecordingDbConnection { ScalarResult = 1 };
         var handler = new PhysicalDeletionHandler<Order, OrderKey, IDbTransaction, OrderRecord>(Generator, OrderMapping.CreateMapper());
 
         await handler.Delete(OrderMapping.CreateOrder(), connection.BeginRecordingTransaction(), source.Token);
@@ -171,7 +190,7 @@ public class WriteHandlerTests
     [Test]
     public async Task StockHandlers_RoundTripValueObjectIdentifierWithoutSubclasses()
     {
-        var connection = new RecordingDbConnection();
+        var connection = new RecordingDbConnection { ScalarResult = 1 };
         var transaction = connection.BeginRecordingTransaction();
         var mapper = OrderMapping.CreateMapper();
         var key = new OrderKey(OrderMapping.OrderId);
@@ -249,7 +268,7 @@ public class WriteHandlerTests
     [Test]
     public void Revise_WithEntityAsRecord_UpdatesByIdentifier()
     {
-        var connection = new RecordingDbConnection();
+        var connection = new RecordingDbConnection { ScalarResult = 1 };
         var generator = new SqlGenerator<Ticket>();
         var handler = new RevisionHandler<Ticket, Int32, IDbTransaction>(generator);
 
@@ -268,7 +287,7 @@ public class WriteHandlerTests
     [Test]
     public void Delete_WithEntityAsRecord_DeletesByIdentifier()
     {
-        var connection = new RecordingDbConnection();
+        var connection = new RecordingDbConnection { ScalarResult = 1 };
         var generator = new SqlGenerator<Ticket>();
         var handler = new PhysicalDeletionHandler<Ticket, Int32, IDbTransaction>(generator);
 
@@ -282,6 +301,44 @@ public class WriteHandlerTests
             Assert.That(command.ParameterNames, Is.EqualTo(new[] { "Identifier" }));
             Assert.That(command.ValueOf("Identifier"), Is.EqualTo(42));
         });
+    }
+
+    [Test]
+    public void Create_WhenInsertReportsNoRows_ThrowsCreationException()
+    {
+        var connection = new RecordingDbConnection { RowsAffected = 1, ScalarResult = 0 };
+        var handler = new CreationHandler<Order, OrderKey, IDbTransaction, OrderRecord>(Generator, null, OrderMapping.CreateMapper());
+
+        Assert.Throws<CreationException<Order>>(() => handler.Create(OrderMapping.CreateOrder(), connection.BeginRecordingTransaction()));
+    }
+
+    [Test]
+    public void Create_WhenGeneratedKeyIsZero_ThrowsCreationException()
+    {
+        var connection = new RecordingDbConnection { ScalarResult = 0 };
+        var handler = new CreationHandler<Ticket, Int32, IDbTransaction>(new SqlGenerator<Ticket>());
+
+        Assert.Throws<CreationException<Ticket>>(() => handler.Create(new Ticket { Name = "Refund" }, connection.BeginRecordingTransaction()));
+    }
+
+    [Test]
+    public void Revise_WhenOnlyTriggerRowsAreAffected_ThrowsRevisionException()
+    {
+        var connection = new RecordingDbConnection { RowsAffected = 3, ScalarResult = 0 };
+        var handler = new RevisionHandler<Ticket, Int32, IDbTransaction>(new SqlGenerator<Ticket>());
+
+        Assert.Throws<RevisionException<Ticket, Int32>>(() => handler.Revise(new Ticket { Identifier = 42, Name = "Refund" }, connection.BeginRecordingTransaction()));
+    }
+
+    [Test]
+    public async Task DeleteAsync_WhenRowCountIsSuppressed_Succeeds()
+    {
+        var connection = new RecordingDbConnection { RowsAffected = -1, ScalarResult = 1 };
+        var handler = new PhysicalDeletionHandler<Ticket, Int32, IDbTransaction>(new SqlGenerator<Ticket>());
+
+        await handler.Delete(new Ticket { Identifier = 42, Name = "Refund" }, connection.BeginRecordingTransaction(), CancellationToken.None);
+
+        Assert.That(connection.Commands, Has.Count.EqualTo(1));
     }
 
     [Table("tickets")]

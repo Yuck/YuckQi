@@ -1,9 +1,11 @@
 using System.Runtime.CompilerServices;
 using Moq;
 using NUnit.Framework;
+using Raven.Client.Documents.Conventions;
 using Raven.Client.Documents.Session;
 using Raven.Client.Json;
 using YuckQi.Data.DocumentDb.RavenDb.Attributes;
+using YuckQi.Data.DocumentDb.RavenDb.Extensions;
 using YuckQi.Data.DocumentDb.RavenDb.Handlers.Write;
 using YuckQi.Data.Exceptions;
 using YuckQi.Domain.Aspects.Abstract.Interfaces;
@@ -20,10 +22,10 @@ public class RevisionHandlerTests
         var (session, advanced, _) = CreateSession();
         var handler = new RevisionHandler<Widget, Guid, IAsyncDocumentSession, WidgetDocument>(mapper: CreateMapper().Object);
         var identifier = Guid.NewGuid();
-        var tracked = new WidgetDocument { Id = identifier.ToString(), Name = "old", Tags = { "a" } };
+        var tracked = new WidgetDocument { Id = WidgetId(identifier), Name = "old", Tags = { "a" } };
 
         advanced.Setup(t => t.GetChangeVectorFor<WidgetDocument>(tracked)).Returns("A:1");
-        session.Setup(t => t.LoadAsync<WidgetDocument>(identifier.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(tracked);
+        session.Setup(t => t.LoadAsync<WidgetDocument>(WidgetId(identifier), It.IsAny<CancellationToken>())).ReturnsAsync(tracked);
 
         var revised = await handler.Revise(new Widget { Identifier = identifier, Name = "new", Tags = ["b"] }, session.Object, CancellationToken.None);
 
@@ -32,7 +34,7 @@ public class RevisionHandlerTests
             Assert.That(revised.Name, Is.EqualTo("new"));
             Assert.That(tracked.Name, Is.EqualTo("old"));
             advanced.Verify(t => t.Evict<WidgetDocument>(tracked), Times.Once);
-            session.Verify(t => t.StoreAsync(It.Is<WidgetDocument>(d => d.Name == "new" && d.Id == identifier.ToString() && d.Tags.SequenceEqual(new[] { "b" })), "A:1", identifier.ToString(), It.IsAny<CancellationToken>()), Times.Once);
+            session.Verify(t => t.StoreAsync(It.Is<WidgetDocument>(d => d.Name == "new" && d.Id == WidgetId(identifier) && d.Tags.SequenceEqual(new[] { "b" })), "A:1", WidgetId(identifier), It.IsAny<CancellationToken>()), Times.Once);
         }
     }
 
@@ -42,11 +44,11 @@ public class RevisionHandlerTests
         var (session, _, metadata) = CreateSession();
         var handler = new RevisionHandler<Widget, Guid, IAsyncDocumentSession, WidgetDocument>(mapper: CreateMapper().Object);
         var identifier = Guid.NewGuid();
-        var tracked = new SpecialWidgetDocument { Id = identifier.ToString(), Name = "old" };
+        var tracked = new SpecialWidgetDocument { Id = WidgetId(identifier), Name = "old" };
         var stored = default(WidgetDocument?);
 
         metadata.Add(tracked, new MetadataAsDictionary { ["@collection"] = "SpecialWidgetDocuments", ["Raven-Clr-Type"] = "Special", ["@expires"] = "2030-01-01T00:00:00.0000000Z", ["custom"] = "x" });
-        session.Setup(t => t.LoadAsync<WidgetDocument>(identifier.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(tracked);
+        session.Setup(t => t.LoadAsync<WidgetDocument>(WidgetId(identifier), It.IsAny<CancellationToken>())).ReturnsAsync(tracked);
         session.Setup(t => t.StoreAsync(It.IsAny<Object>(), It.IsAny<String>(), It.IsAny<String>(), It.IsAny<CancellationToken>())).Callback<Object, String, String, CancellationToken>((document, _, _, _) => stored = SeedMetadata(metadata, (WidgetDocument) document)).Returns(Task.CompletedTask);
 
         await handler.Revise(new Widget { Identifier = identifier, Name = "new" }, session.Object, CancellationToken.None);
@@ -157,9 +159,9 @@ public class RevisionHandlerTests
     {
         var (session, advanced, _) = CreateSession();
         var handler = new RevisionHandler<Widget, Guid, IAsyncDocumentSession, WidgetDocument>(mapper: CreateMapper().Object);
-        var first = new WidgetDocument { Id = Guid.NewGuid().ToString(), Name = "old" };
-        var second = new WidgetDocument { Id = Guid.NewGuid().ToString(), Name = "old" };
-        var entities = new[] { new Widget { Identifier = Guid.Parse(first.Id), Name = "one" }, new Widget { Identifier = Guid.Parse(second.Id), Name = "two" } };
+        var first = new WidgetDocument { Id = WidgetId(Guid.NewGuid()), Name = "old" };
+        var second = new WidgetDocument { Id = WidgetId(Guid.NewGuid()), Name = "old" };
+        var entities = new[] { new Widget { Identifier = GuidOf(first), Name = "one" }, new Widget { Identifier = GuidOf(second), Name = "two" } };
 
         session.Setup(t => t.LoadAsync<WidgetDocument>(It.IsAny<IEnumerable<String>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Dictionary<String, WidgetDocument> { [first.Id] = first, [second.Id] = second });
 
@@ -181,9 +183,9 @@ public class RevisionHandlerTests
     {
         var (session, advanced, _) = CreateSession();
         var handler = new RevisionHandler<Widget, Guid, IAsyncDocumentSession, WidgetDocument>(mapper: CreateMapper().Object);
-        var first = new WidgetDocument { Id = Guid.NewGuid().ToString(), Name = "old" };
+        var first = new WidgetDocument { Id = WidgetId(Guid.NewGuid()), Name = "old" };
         var missing = Guid.NewGuid();
-        var entities = new[] { new Widget { Identifier = Guid.Parse(first.Id), Name = "one" }, new Widget { Identifier = missing, Name = "two" } };
+        var entities = new[] { new Widget { Identifier = GuidOf(first), Name = "one" }, new Widget { Identifier = missing, Name = "two" } };
 
         session.Setup(t => t.LoadAsync<WidgetDocument>(It.IsAny<IEnumerable<String>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Dictionary<String, WidgetDocument> { [first.Id] = first });
 
@@ -267,10 +269,16 @@ public class RevisionHandlerTests
         var session = new Mock<IAsyncDocumentSession>();
 
         advanced.Setup(t => t.GetMetadataFor(It.IsAny<It.IsAnyType>())).Returns(new InvocationFunc(invocation => invocation.Arguments[0] is { } instance ? metadata.GetValue(instance, _ => new MetadataAsDictionary()) : new MetadataAsDictionary()));
+        advanced.Setup(t => t.DocumentStore.Conventions).Returns(new DocumentConventions());
         session.Setup(t => t.Advanced).Returns(advanced.Object);
         session.Setup(t => t.StoreAsync(It.IsAny<Object>(), It.IsAny<String>(), It.IsAny<String>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
         return (session, advanced, metadata);
+    }
+
+    private static Guid GuidOf(WidgetDocument document)
+    {
+        return document.GetIdentifier<WidgetDocument, Guid>();
     }
 
     private static WidgetDocument SeedMetadata(ConditionalWeakTable<Object, MetadataAsDictionary> metadata, WidgetDocument document)
@@ -287,6 +295,11 @@ public class RevisionHandlerTests
         document.Tags.AddRange(widget.Tags);
 
         return document;
+    }
+
+    private static String WidgetId(Guid identifier)
+    {
+        return identifier.ToDocumentId(typeof(WidgetDocument));
     }
 
     [Test]

@@ -27,7 +27,7 @@ public class MemoryCacheInvalidationBehavior<TRequest, TResponse>(IMemoryCache c
 
             try
             {
-                await generation.InvalidateAsync(cacheKey, cancellationToken);
+                await generation.InvalidateAsync(cacheKey, CancellationToken.None);
 
                 logger.LogInformation("Memory cache invalidated for '{type}' with key '{key}' ({elapsed:g} elapsed).", type, cacheKey, stopwatch.Elapsed);
             }

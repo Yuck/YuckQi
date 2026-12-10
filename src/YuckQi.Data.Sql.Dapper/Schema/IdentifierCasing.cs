@@ -2,6 +2,6 @@ namespace YuckQi.Data.Sql.Dapper.Schema;
 
 public enum IdentifierCasing
 {
-    Preserve,
-    Fold
+    Fold = 1,
+    Preserve = 0
 }

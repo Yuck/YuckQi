@@ -28,6 +28,11 @@ internal class RecordMapper : IMapper
         return (TDestination) result;
     }
 
+    public Object Map<TSource>(TSource source, Type destinationType)
+    {
+        throw new NotSupportedException();
+    }
+
     public TDestination Map<TSource, TDestination>(TSource source, TDestination destination)
     {
         throw new NotSupportedException();
@@ -49,6 +54,11 @@ internal class RecordMapper : IMapper
     }
 
     public TDestination? MapOrNull<TDestination>(Object? source) where TDestination : class
+    {
+        throw new NotSupportedException();
+    }
+
+    public Object? MapOrNull<TSource>(TSource? source, Type destinationType)
     {
         throw new NotSupportedException();
     }

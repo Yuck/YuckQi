@@ -38,4 +38,17 @@ public class DbTypeMapTests
 
         Assert.That(map[typeof(TimeOnly)], Is.EqualTo(DbType.Time));
     }
+
+    [Test]
+    public void Constructor_WithMapThatConvertsOffsets_KeepsConvertingOffsets()
+    {
+        var map = new DbTypeMap(new Dictionary<Type, DbType>()) { ConvertsOffsetsToUtc = true };
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(new DbTypeMap(map).ConvertsOffsetsToUtc, Is.True);
+            Assert.That(map.With(typeof(String), DbType.String).ConvertsOffsetsToUtc, Is.True);
+            Assert.That(new DbTypeMap(new Dictionary<Type, DbType>()).ConvertsOffsetsToUtc, Is.False);
+        }
+    }
 }

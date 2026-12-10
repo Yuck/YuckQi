@@ -3,6 +3,7 @@ using YuckQi.Data.Filtering;
 using YuckQi.Data.Handlers.Read.Abstract;
 using YuckQi.Data.Sorting;
 using YuckQi.Data.Sql.EntityFramework.Filtering.Extensions;
+using YuckQi.Data.Sql.EntityFramework.Internal.Extensions;
 using YuckQi.Domain.Entities.Abstract.Interfaces;
 using YuckQi.Domain.ValueObjects.Abstract.Interfaces;
 using YuckQi.Domain.ValueObjects.Extensions;
@@ -41,7 +42,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapper?
         var predicate = parameters.ToPredicate<TRecord>(scope.Model);
         var query = OrderBy(scope.Set<TRecord>().AsQueryable().Where(predicate), sort, scope);
         var records = query.Skip(page.GetOffset()).Take(page.PageSize).ToList();
-        var entities = MapToEntityCollection(records);
+        var entities = MapToEntityCollection(ToResults(scope, scope.ExceptDeleted(records)));
 
         return entities;
     }
@@ -53,7 +54,7 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapper?
         var predicate = parameters.ToPredicate<TRecord>(scope.Model);
         var query = OrderBy(scope.Set<TRecord>().AsQueryable().Where(predicate), sort, scope);
         var records = await query.Skip(page.GetOffset()).Take(page.PageSize).ToListAsync(cancellationToken);
-        var entities = MapToEntityCollection(records);
+        var entities = MapToEntityCollection(ToResults(scope, scope.ExceptDeleted(records)));
 
         return entities;
     }
@@ -62,16 +63,24 @@ public class SearchHandler<TDomainEntity, TIdentifier, TScope, TRecord>(IMapper?
     {
         ArgumentNullException.ThrowIfNull(sort);
 
-        if (sort.Count > 0)
+        var key = context.Model.FindEntityType(typeof(TRecord))?.FindPrimaryKey();
+        var names = key?.Properties.Select(t => t.Name).Where(name => ! sort.Any(t => String.Equals(t.Expression, name, StringComparison.OrdinalIgnoreCase))).ToList() ?? [];
+        if (names.Count == 0)
             return query.OrderBy(sort);
 
-        var key = context.Model.FindEntityType(typeof(TRecord))?.FindPrimaryKey();
-        if (key is null)
-            return query;
+        if (sort.Count > 0)
+            return ThenBy((IOrderedQueryable<TRecord>) query.OrderBy(sort), names);
 
-        var names = key.Properties.Select(t => t.Name).ToList();
-        var ordered = query.OrderBy(t => EF.Property<Object>(t, names[0]));
+        return ThenBy(query.OrderBy(t => EF.Property<Object>(t, names[0])), names.Skip(1));
+    }
 
-        return names.Skip(1).Aggregate(ordered, (current, name) => current.ThenBy(t => EF.Property<Object>(t, name)));
+    private static IQueryable<TRecord> ThenBy(IOrderedQueryable<TRecord> query, IEnumerable<String> names)
+    {
+        return names.Aggregate(query, (current, name) => current.ThenBy(t => EF.Property<Object>(t, name)));
+    }
+
+    private List<TRecord> ToResults(DbContext context, List<TRecord> records)
+    {
+        return typeof(TDomainEntity).IsAssignableFrom(typeof(TRecord)) ? context.ToUntracked(records) : records;
     }
 }

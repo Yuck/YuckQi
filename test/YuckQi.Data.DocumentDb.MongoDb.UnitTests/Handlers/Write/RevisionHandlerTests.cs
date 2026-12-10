@@ -223,6 +223,24 @@ public class RevisionHandlerTests
     }
 
     [Test]
+    public async Task Revise_WithUnacknowledgedWrite_ReturnsEntity()
+    {
+        var collection = new Mock<IMongoCollection<SurLaTableDocument>>();
+        var scope = CreateMockScope(collection);
+        var handler = new RevisionHandler<SurLaTableDocument, Int32, IClientSessionHandle>();
+        var entity = new SurLaTableDocument { Identifier = 1, Name = "ABC" };
+
+        collection.Setup(t => t.ReplaceOne(It.IsAny<IClientSessionHandle>(), It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<SurLaTableDocument>(), It.IsAny<ReplaceOptions>(), It.IsAny<CancellationToken>())).Returns(ReplaceOneResult.Unacknowledged.Instance);
+        collection.Setup(t => t.ReplaceOneAsync(It.IsAny<IClientSessionHandle>(), It.IsAny<FilterDefinition<SurLaTableDocument>>(), It.IsAny<SurLaTableDocument>(), It.IsAny<ReplaceOptions>(), It.IsAny<CancellationToken>())).ReturnsAsync(ReplaceOneResult.Unacknowledged.Instance);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(handler.Revise(entity, scope.Object), Is.SameAs(entity));
+            Assert.That(await handler.Revise(entity, scope.Object, CancellationToken.None), Is.SameAs(entity));
+        }
+    }
+
+    [Test]
     public void Revise_Batch_WithUnacknowledgedWrite_ReturnsEntitiesWithoutCheckingExistence()
     {
         var collection = CreateMockCollection(modifiedCount: 1, matchedCount: 1);

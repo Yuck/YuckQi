@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <Description>A .NET library of lightweight data access handlers which can be used to compose repositories and domain services.</Description>
+    <PackageTags>$(PackageTags);repository;data-access</PackageTags>
     <Product>YuckQi.Data</Product>
   </PropertyGroup>
 

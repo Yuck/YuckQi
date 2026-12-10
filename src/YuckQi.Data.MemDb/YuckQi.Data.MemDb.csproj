@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>An implementation of YuckQi.Data for a in-memory "database" (ConcurrentDictionary), ideal for rapid development without external dependencies.</Description>
+    <Description>An implementation of YuckQi.Data for an in-memory "database" (ConcurrentDictionary), ideal for rapid development without external dependencies.</Description>
+    <PackageTags>$(PackageTags);repository;data-access;in-memory;testing</PackageTags>
     <Product>YuckQi.Data</Product>
   </PropertyGroup>
 

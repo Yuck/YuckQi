@@ -2,8 +2,8 @@ using System.Data;
 using Moq;
 using NUnit.Framework;
 using YuckQi.Data.Exceptions;
+using YuckQi.Data.Handlers.Write.Options;
 using YuckQi.Data.Sql.Dapper.Abstract.Interfaces;
-using YuckQi.Data.Sql.Dapper.Exceptions;
 using YuckQi.Data.Sql.Dapper.Handlers.Write;
 using YuckQi.Data.Sql.Dapper.Schema;
 using YuckQi.Data.Sql.Dapper.Schema.Attributes;
@@ -177,7 +177,7 @@ public class CreationHandlerTests
     public void Create_WithRequiredIntegerKey_InsertsKeyAndReturnsEntityIdentifier()
     {
         var connection = new RecordingDbConnection();
-        var handler = new CreationHandler<Widget, Int32, IDbTransaction>(CreateSqlGenerator(), DbTypeMap);
+        var handler = new CreationHandler<Widget, Int32, IDbTransaction>(CreateSqlGenerator<Widget>(), DbTypeMap);
 
         var result = handler.Create(new Widget { Identifier = 7, Name = "Sprocket" }, connection.BeginRecordingTransaction());
 
@@ -194,7 +194,7 @@ public class CreationHandlerTests
     {
         var connection = new RecordingDbConnection();
         var identifier = Guid.NewGuid();
-        var handler = new CreationHandler<Badge, Guid, IDbTransaction>(CreateSqlGenerator(), DbTypeMap);
+        var handler = new CreationHandler<Badge, Guid, IDbTransaction>(CreateSqlGenerator<Badge>(), DbTypeMap);
 
         var result = handler.Create(new Badge { Identifier = identifier, Name = "Gold" }, connection.BeginRecordingTransaction());
 
@@ -211,7 +211,7 @@ public class CreationHandlerTests
     {
         var connection = new RecordingDbConnection();
         var badge = new Badge { Name = "Gold" };
-        var handler = new CreationHandler<Badge, Guid, IDbTransaction>(CreateSqlGenerator(), DbTypeMap);
+        var handler = new CreationHandler<Badge, Guid, IDbTransaction>(CreateSqlGenerator<Badge>(), DbTypeMap);
 
         var result = handler.Create(badge, connection.BeginRecordingTransaction());
 
@@ -228,7 +228,7 @@ public class CreationHandlerTests
     public async Task CreateAsync_WithEntityAsRecordAndEmptyGuidIdentifier_AssignsAndReturnsNewKey()
     {
         var connection = new RecordingDbConnection();
-        var handler = new CreationHandler<Badge, Guid, IDbTransaction>(CreateSqlGenerator(), DbTypeMap);
+        var handler = new CreationHandler<Badge, Guid, IDbTransaction>(CreateSqlGenerator<Badge>(), DbTypeMap);
 
         var result = await handler.Create(new Badge { Name = "Gold" }, connection.BeginRecordingTransaction(), CancellationToken.None);
 
@@ -240,10 +240,40 @@ public class CreationHandlerTests
     }
 
     [Test]
+    public void Create_WithEmptyGuidIdentifierAndDefaultIdentifierAllowed_InsertsEmptyGuid()
+    {
+        var connection = new RecordingDbConnection();
+        var handler = new CreationHandler<Badge, Guid, IDbTransaction>(CreateSqlGenerator<Badge>(), DbTypeMap, new CreationOptions<Guid>(allowDefaultIdentifier: true));
+
+        var result = handler.Create(new Badge { Name = "Gold" }, connection.BeginRecordingTransaction());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Identifier, Is.EqualTo(Guid.Empty));
+            Assert.That(connection.Commands.Single().ValueOf("Identifier"), Is.EqualTo(Guid.Empty));
+        }
+    }
+
+    [Test]
+    public async Task CreateAsync_WithEmptyGuidIdentifierAndDefaultIdentifierAllowed_InsertsEmptyGuid()
+    {
+        var connection = new RecordingDbConnection();
+        var handler = new CreationHandler<Badge, Guid, IDbTransaction>(CreateSqlGenerator<Badge>(), DbTypeMap, new CreationOptions<Guid>(allowDefaultIdentifier: true));
+
+        var result = await handler.Create(new Badge { Name = "Gold" }, connection.BeginRecordingTransaction(), CancellationToken.None);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Identifier, Is.EqualTo(Guid.Empty));
+            Assert.That(connection.Commands.Single().ValueOf("Identifier"), Is.EqualTo(Guid.Empty));
+        }
+    }
+
+    [Test]
     public void Create_WithEntityAsRecordAndEmptyValueObjectIdentifier_AssignsAndWrapsNewKey()
     {
         var connection = new RecordingDbConnection();
-        var handler = new CreationHandler<Voucher, OrderKey, IDbTransaction>(CreateSqlGenerator(), DbTypeMap);
+        var handler = new CreationHandler<Voucher, OrderKey, IDbTransaction>(CreateSqlGenerator<Voucher>(), DbTypeMap);
 
         var result = handler.Create(new Voucher { Name = "Gift" }, connection.BeginRecordingTransaction());
 
@@ -272,7 +302,7 @@ public class CreationHandlerTests
     public void Create_WithGeneratedKey_ReturnsScalarKeyFromDatabase()
     {
         var connection = new RecordingDbConnection { ScalarResult = 42L };
-        var handler = new CreationHandler<Ticket, Int32, IDbTransaction>(CreateSqlGenerator(), DbTypeMap);
+        var handler = new CreationHandler<Ticket, Int32, IDbTransaction>(CreateSqlGenerator<Ticket>(), DbTypeMap);
 
         var result = handler.Create(new Ticket { Identifier = 7, Name = "Refund" }, connection.BeginRecordingTransaction());
 
@@ -289,7 +319,7 @@ public class CreationHandlerTests
     {
         using var source = new CancellationTokenSource();
         var connection = new RecordingDbConnection { ScalarResult = 42L };
-        var handler = new CreationHandler<Ticket, Int32, IDbTransaction>(CreateSqlGenerator(), DbTypeMap);
+        var handler = new CreationHandler<Ticket, Int32, IDbTransaction>(CreateSqlGenerator<Ticket>(), DbTypeMap);
 
         var result = await handler.Create(new Ticket { Name = "Refund" }, connection.BeginRecordingTransaction(), source.Token);
 
@@ -304,7 +334,7 @@ public class CreationHandlerTests
     public void Create_WithGeneratedKeyAndValueObjectIdentifier_WrapsReturnedKey()
     {
         var connection = new RecordingDbConnection { ScalarResult = 42L };
-        var handler = new CreationHandler<Parcel, ParcelKey, IDbTransaction>(CreateSqlGenerator(), DbTypeMap);
+        var handler = new CreationHandler<Parcel, ParcelKey, IDbTransaction>(CreateSqlGenerator<Parcel>(), DbTypeMap);
 
         var result = handler.Create(new Parcel { Name = "Books" }, connection.BeginRecordingTransaction());
 
@@ -319,7 +349,7 @@ public class CreationHandlerTests
     public void Create_WithGeneratedKeyAsOutputParameter_ReturnsOutputValue()
     {
         var connection = new RecordingDbConnection();
-        var handler = new CreationHandler<Ticket, Int32, IDbTransaction>(CreateSqlGenerator(GeneratedKeyRetrieval.OutputParameter), DbTypeMap);
+        var handler = new CreationHandler<Ticket, Int32, IDbTransaction>(CreateSqlGenerator<Ticket>(GeneratedKeyRetrieval.OutputParameter), DbTypeMap);
 
         connection.OutputValues["Identifier"] = new ProviderDecimal(42M);
 
@@ -339,7 +369,7 @@ public class CreationHandlerTests
     public async Task CreateAsync_WithGeneratedKeyAsOutputParameter_ReturnsOutputValue()
     {
         var connection = new RecordingDbConnection();
-        var handler = new CreationHandler<Parcel, ParcelKey, IDbTransaction>(CreateSqlGenerator(GeneratedKeyRetrieval.OutputParameter), DbTypeMap);
+        var handler = new CreationHandler<Parcel, ParcelKey, IDbTransaction>(CreateSqlGenerator<Parcel>(GeneratedKeyRetrieval.OutputParameter), DbTypeMap);
 
         connection.OutputValues["Identifier"] = 42M;
 
@@ -353,7 +383,7 @@ public class CreationHandlerTests
     {
         var connection = new RecordingDbConnection();
         var dbTypeMap = new Dictionary<Type, DbType> { { typeof(Guid), DbType.Binary } };
-        var handler = new CreationHandler<Order, OrderKey, IDbTransaction, GeneratedOrderRecord>(CreateSqlGenerator(GeneratedKeyRetrieval.OutputParameter), dbTypeMap, null, CreateGeneratedOrderMapper());
+        var handler = new CreationHandler<Order, OrderKey, IDbTransaction, GeneratedOrderRecord>(CreateSqlGenerator<GeneratedOrderRecord>(GeneratedKeyRetrieval.OutputParameter), dbTypeMap, null, CreateGeneratedOrderMapper());
 
         connection.OutputValues["Id"] = OrderMapping.OrderId.ToByteArray();
 
@@ -373,7 +403,7 @@ public class CreationHandlerTests
     public void Create_WithGeneratedKey_WhenNoKeyIsReturned_ThrowsCreationException()
     {
         var connection = new RecordingDbConnection { ScalarResult = null };
-        var handler = new CreationHandler<Ticket, Int32, IDbTransaction>(CreateSqlGenerator(), DbTypeMap);
+        var handler = new CreationHandler<Ticket, Int32, IDbTransaction>(CreateSqlGenerator<Ticket>(), DbTypeMap);
 
         Assert.Throws<CreationException<Ticket>>(() => handler.Create(new Ticket { Name = "Refund" }, connection.BeginRecordingTransaction()));
     }
@@ -382,7 +412,7 @@ public class CreationHandlerTests
     public void Create_WithGeneratedKey_WhenKeyCannotBeConverted_ThrowsDescriptiveInvalidOperationException()
     {
         var connection = new RecordingDbConnection { ScalarResult = Guid.NewGuid() };
-        var handler = new CreationHandler<Ticket, Int32, IDbTransaction>(CreateSqlGenerator(), DbTypeMap);
+        var handler = new CreationHandler<Ticket, Int32, IDbTransaction>(CreateSqlGenerator<Ticket>(), DbTypeMap);
 
         var exception = Assert.Throws<InvalidOperationException>(() => handler.Create(new Ticket { Name = "Refund" }, connection.BeginRecordingTransaction()));
 
@@ -393,7 +423,7 @@ public class CreationHandlerTests
     public void Create_WithGeneratedKey_WhenValueObjectHasNoMatchingConstructor_ThrowsDescriptiveInvalidOperationException()
     {
         var connection = new RecordingDbConnection { ScalarResult = 42 };
-        var handler = new CreationHandler<Locker, LockerKey, IDbTransaction>(CreateSqlGenerator(), DbTypeMap);
+        var handler = new CreationHandler<Locker, LockerKey, IDbTransaction>(CreateSqlGenerator<Locker>(), DbTypeMap);
 
         var exception = Assert.Throws<InvalidOperationException>(() => handler.Create(new Locker { Name = "North" }, connection.BeginRecordingTransaction()));
 
@@ -402,7 +432,7 @@ public class CreationHandlerTests
 
     private static CreationHandler<Order, OrderKey, IDbTransaction, OrderRecord> CreateHandler(IMapper? mapper = null)
     {
-        return new CreationHandler<Order, OrderKey, IDbTransaction, OrderRecord>(CreateSqlGenerator(), DbTypeMap, null, mapper ?? OrderMapping.CreateMapper());
+        return new CreationHandler<Order, OrderKey, IDbTransaction, OrderRecord>(CreateSqlGenerator<OrderRecord>(), DbTypeMap, null, mapper ?? OrderMapping.CreateMapper());
     }
 
     private static IMapper CreateGeneratedOrderMapper()
@@ -414,9 +444,9 @@ public class CreationHandlerTests
         return mapper.Object;
     }
 
-    private static ISqlGenerator CreateSqlGenerator(GeneratedKeyRetrieval retrieval = GeneratedKeyRetrieval.Scalar)
+    private static ISqlGenerator<TRecord> CreateSqlGenerator<TRecord>(GeneratedKeyRetrieval retrieval = GeneratedKeyRetrieval.Scalar)
     {
-        var generator = new Mock<ISqlGenerator>();
+        var generator = new Mock<ISqlGenerator<TRecord>>();
 
         generator.Setup(t => t.GenerateInsertCommand()).Returns(InsertCommand);
         generator.Setup(t => t.GeneratedKeyRetrieval).Returns(retrieval);

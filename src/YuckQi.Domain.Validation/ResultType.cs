@@ -2,7 +2,7 @@
 
 public enum ResultType
 {
+    Error = 2,
     Unknown = 0,
-    Warning = 1,
-    Error = 2
+    Warning = 1
 }

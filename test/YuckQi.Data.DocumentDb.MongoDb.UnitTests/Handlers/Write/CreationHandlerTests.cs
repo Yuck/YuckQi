@@ -1,7 +1,11 @@
+using System.Net;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
+using MongoDB.Driver.Core.Clusters;
+using MongoDB.Driver.Core.Connections;
+using MongoDB.Driver.Core.Servers;
 using Moq;
 using NUnit.Framework;
 using YuckQi.Data.DocumentDb.MongoDb.Attributes;
@@ -58,6 +62,20 @@ public class CreationHandlerTests
         var entities = new[] { new SurLaTableDocument { Identifier = 1, Name = "ABC" } };
 
         Assert.Throws<ArgumentNullException>(() => handler.Create(entities, null));
+    }
+
+    [Test]
+    public void Create_WithOtherIdentifierType_ThrowsBeforeInserting()
+    {
+        var scope = new Mock<IClientSessionHandle>();
+        var handler = new CreationHandler<WideEntity, Int64, IClientSessionHandle, SurLaTableDocument>(null, new Mock<IMapper>().Object);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<InvalidOperationException>(() => handler.Create(new WideEntity { Identifier = 1 }, scope.Object));
+            Assert.Throws<InvalidOperationException>(() => handler.Create([new WideEntity { Identifier = 1 }], scope.Object));
+            scope.VerifyNoOtherCalls();
+        }
     }
 
     [Test]
@@ -273,6 +291,54 @@ public class CreationHandlerTests
         }
     }
 
+    [Test]
+    public void Create_WithDatabaseName_UsesItInsteadOfAttribute()
+    {
+        var scope = CreateMockScope();
+        var client = Mock.Get(scope.Object.Client);
+        var handler = new CreationHandler<SurLaTableDocument, Int32, IClientSessionHandle>(databaseName: "Staging");
+
+        handler.Create(new SurLaTableDocument { Identifier = 1 }, scope.Object);
+
+        client.Verify(t => t.GetDatabase("Staging", It.IsAny<MongoDatabaseSettings>()), Times.Once);
+    }
+
+    [TestCase(false, 10, 11)]
+    [TestCase(true, 0, 0)]
+    public async Task Create_Batch_WhenInsertFails_SetsIdentifiersOfInsertedDocumentsOutsideTransaction(Boolean isInTransaction, Int32 first, Int32 second)
+    {
+        var collection = new Mock<IMongoCollection<SurLaTableMappedDocument>>();
+        var scope = CreateMockScope(collection);
+        var handler = new CreationHandler<SurLaTable, Int32, IClientSessionHandle, SurLaTableMappedDocument>(null, CreateMockMapper(3).Object);
+        var entities = new[] { new SurLaTable(), new SurLaTable(), new SurLaTable() };
+        var asyncEntities = new[] { new SurLaTable(), new SurLaTable(), new SurLaTable() };
+
+        scope.Setup(t => t.IsInTransaction).Returns(isInTransaction);
+        collection.Setup(t => t.InsertMany(It.IsAny<IClientSessionHandle>(), It.IsAny<IEnumerable<SurLaTableMappedDocument>>(), It.IsAny<InsertManyOptions>(), It.IsAny<CancellationToken>()))
+                  .Callback((IClientSessionHandle _, IEnumerable<SurLaTableMappedDocument> documents, InsertManyOptions _, CancellationToken _) => GenerateIdentifiers(documents))
+                  .Throws(CreateBulkWriteException(3, 2));
+        collection.Setup(t => t.InsertManyAsync(It.IsAny<IClientSessionHandle>(), It.IsAny<IEnumerable<SurLaTableMappedDocument>>(), It.IsAny<InsertManyOptions>(), It.IsAny<CancellationToken>()))
+                  .Callback((IClientSessionHandle _, IEnumerable<SurLaTableMappedDocument> documents, InsertManyOptions _, CancellationToken _) => GenerateIdentifiers(documents))
+                  .ThrowsAsync(CreateBulkWriteException(3, 2));
+
+        Assert.Throws<MongoBulkWriteException<SurLaTableMappedDocument>>(() => handler.Create(entities, scope.Object));
+        await Assert.ThrowsAsync<MongoBulkWriteException<SurLaTableMappedDocument>>(() => handler.Create(asyncEntities, scope.Object, CancellationToken.None));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(entities.Select(t => t.Identifier), Is.EqualTo(new[] { first, second, 0 }));
+            Assert.That(asyncEntities.Select(t => t.Identifier), Is.EqualTo(new[] { first, second, 0 }));
+        }
+    }
+
+    private static MongoBulkWriteException<SurLaTableMappedDocument> CreateBulkWriteException(Int32 requestCount, Int64 insertedCount)
+    {
+        var connection = new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017)));
+        var result = new BulkWriteResult<SurLaTableMappedDocument>.Acknowledged(requestCount, 0, 0, insertedCount, 0, [], []);
+
+        return new MongoBulkWriteException<SurLaTableMappedDocument>(connection, result, [], null, []);
+    }
+
     private static Mock<IMapper> CreateMockMapper(Int32 documentCount)
     {
         var mapper = new Mock<IMapper>();
@@ -340,5 +406,49 @@ public class CreationHandlerTests
         public Int32 Id { get; set; }
 
         public String Name { get; set; } = String.Empty;
+    }
+
+    public class WideEntity : IDomainEntity<Int64>, ICreationMoment
+    {
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
+
+        public Int64 Identifier { get; set; }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Create_WithIdentifierLeftOutOfDocument_ThrowsCreationExceptionWithoutInserting(Boolean allowDefaultIdentifier)
+    {
+        var collection = new Mock<IMongoCollection<OmittingDocument>>(MockBehavior.Strict);
+        var scope = CreateMockScope(collection);
+        var options = new CreationOptions<Int32>(allowDefaultIdentifier: allowDefaultIdentifier);
+        var handler = new CreationHandler<OmittingDocument, Int32, IClientSessionHandle>(options);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<CreationException<OmittingDocument>>(() => handler.Create(new OmittingDocument(), scope.Object));
+            Assert.Throws<CreationException<OmittingDocument>>(() => handler.Create([new OmittingDocument { Identifier = 1 }, new OmittingDocument()], scope.Object));
+            await Assert.ThrowsAsync<CreationException<OmittingDocument>>(() => handler.Create(new OmittingDocument(), scope.Object, CancellationToken.None));
+            await Assert.ThrowsAsync<CreationException<OmittingDocument>>(() => handler.Create([new OmittingDocument()], scope.Object, CancellationToken.None));
+        }
+    }
+
+    [Test]
+    public void Create_WithIdentifierWrittenOnlyWhenSet_InsertsDocument()
+    {
+        var collection = new Mock<IMongoCollection<OmittingDocument>>();
+        var handler = new CreationHandler<OmittingDocument, Int32, IClientSessionHandle>();
+
+        handler.Create(new OmittingDocument { Identifier = 1 }, CreateMockScope(collection).Object);
+
+        collection.Verify(t => t.InsertOne(It.IsAny<IClientSessionHandle>(), It.IsAny<OmittingDocument>(), It.IsAny<InsertOneOptions>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Database("TestDb")]
+    public class OmittingDocument : IDomainEntity<Int32>, ICreationMoment
+    {
+        public DateTimeOffset CreationMoment { get; set; } = DateTimeOffset.UnixEpoch;
+
+        [BsonId] [BsonIgnoreIfDefault] public Int32 Identifier { get; set; }
     }
 }

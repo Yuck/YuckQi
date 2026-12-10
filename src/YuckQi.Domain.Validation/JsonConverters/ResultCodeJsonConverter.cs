@@ -13,8 +13,18 @@ public class ResultCodeJsonConverter : JsonConverter<ResultCode>
         return result;
     }
 
+    public override ResultCode ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        return new ResultCode(reader.GetString() ?? String.Empty);
+    }
+
     public override void Write(Utf8JsonWriter writer, ResultCode value, JsonSerializerOptions options)
     {
         writer.WriteStringValue(value);
+    }
+
+    public override void WriteAsPropertyName(Utf8JsonWriter writer, ResultCode value, JsonSerializerOptions options)
+    {
+        writer.WritePropertyName(value.ToString());
     }
 }

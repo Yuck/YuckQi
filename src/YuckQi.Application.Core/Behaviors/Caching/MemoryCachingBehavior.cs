@@ -15,14 +15,22 @@ public class MemoryCachingBehavior<TRequest, TResponse>(IMemoryCache cache, IOpt
         var stopwatch = Stopwatch.StartNew();
         var type = typeof(TRequest).Name;
         var key = (String) request.CacheKey;
+        if (String.IsNullOrWhiteSpace(key))
+        {
+            logger.LogWarning("Memory cache skipped for '{type}' because its cache key is not set.", type);
+
+            return await next(request, cancellationToken);
+        }
+
         var settings = configuration.Value;
+        var serializer = new CachedResponseSerializer<TResponse>(settings.SerializerOptions);
         var storageKey = default(CacheStorageKey);
 
         try
         {
-            storageKey = await new MemoryCacheGeneration(cache).GetStorageKeyAsync(key, cancellationToken);
+            storageKey = await new MemoryCacheGeneration(cache, settings.CacheDuration).GetStorageKeyAsync(key, cancellationToken);
 
-            if (storageKey is { IsNew: false } && cache.TryGetValue(storageKey.Value, out var cached) && cached is Byte[] bytes && CachedResponse.TryDeserialize<TResponse>(bytes, settings.SerializerOptions, out var result))
+            if (storageKey is { IsNew: false } && cache.TryGetValue(storageKey.Value, out var cached) && cached is Byte[] bytes && serializer.TryDeserialize(bytes, out var result))
             {
                 logger.LogInformation("Memory cache hit for '{type}' with key '{key}' ({elapsed:g} elapsed).", type, key, stopwatch.Elapsed);
 
@@ -40,7 +48,7 @@ public class MemoryCachingBehavior<TRequest, TResponse>(IMemoryCache cache, IOpt
         if (response is null)
             return response;
 
-        if (CachedResponse.HasValidationErrors(response))
+        if (serializer.HasValidationErrors(response))
         {
             logger.LogInformation("Memory cache set skipped for '{type}' with key '{key}' because the response has validation errors ({elapsed:g} elapsed).", type, key, stopwatch.Elapsed);
 
@@ -54,21 +62,21 @@ public class MemoryCachingBehavior<TRequest, TResponse>(IMemoryCache cache, IOpt
             return response;
         }
 
-        var options = new MemoryCacheEntryOptions { Size = settings.Size };
-        var cacheDuration = settings.CacheDuration;
-        if (cacheDuration.HasValue)
-            options.SetAbsoluteExpiration(cacheDuration.Value);
-        if (storageKey.ExpirationToken is not null)
-            options.AddExpirationToken(storageKey.ExpirationToken);
-
         try
         {
-            if (! CachedResponse.TrySerialize(response, settings.SerializerOptions, out var bytes))
+            if (! serializer.TrySerialize(response, out var bytes))
             {
                 logger.LogWarning("Memory cache set skipped for '{type}' with key '{key}' because '{response}' does not round-trip through System.Text.Json ({elapsed:g} elapsed).", type, key, typeof(TResponse).Name, stopwatch.Elapsed);
 
                 return response;
             }
+
+            var options = new MemoryCacheEntryOptions { Size = settings.Size };
+            var cacheDuration = settings.CacheDuration;
+            if (cacheDuration.HasValue)
+                options.SetAbsoluteExpiration(cacheDuration.Value);
+            foreach (var token in storageKey.ExpirationTokens)
+                options.AddExpirationToken(token);
 
             cache.Set(storageKey.Value, bytes, options);
 

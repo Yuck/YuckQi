@@ -1,6 +1,6 @@
-using System.Data;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Sorting;
+using YuckQi.Data.Sql.Dapper.Filtering;
 using YuckQi.Data.Sql.Dapper.Schema;
 using YuckQi.Domain.ValueObjects.Abstract.Interfaces;
 
@@ -8,9 +8,13 @@ namespace YuckQi.Data.Sql.Dapper.Abstract.Interfaces;
 
 public interface ISqlGenerator
 {
-    IReadOnlyDictionary<Type, DbType> DbTypeMap { get; }
+    AffectedRowsRetrieval AffectedRowsRetrieval { get; }
+
+    DbTypeMap DbTypeMap { get; }
 
     GeneratedKeyRetrieval GeneratedKeyRetrieval { get; }
+
+    Int32? ParameterLimit { get; }
 
     ParameterNaming ParameterNaming { get; }
 
@@ -28,3 +32,5 @@ public interface ISqlGenerator
 
     String GenerateUpdateCommand();
 }
+
+public interface ISqlGenerator<TRecord> : ISqlGenerator;

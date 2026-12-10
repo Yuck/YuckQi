@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -18,6 +19,10 @@ public static class CacheKeyFactory
 
     internal const Char GenerationSeparator = '#';
 
+    private static readonly CacheKeyValueFormatter Formatter = new ();
+
+    private static readonly SearchValues<Char> ReservedCharacters = SearchValues.Create([EscapeCharacter, IdentifierSeparator, ParameterAssignment, ParameterSeparator, GenerationSeparator]);
+
     public static CacheKey Create(String resource)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(resource);
@@ -36,7 +41,7 @@ public static class CacheKeyFactory
         ArgumentNullException.ThrowIfNull(identifier);
         ArgumentNullException.ThrowIfNull(parameters);
 
-        var identifierText = Format(identifier);
+        var identifierText = Formatter.Format(identifier);
         ArgumentException.ThrowIfNullOrWhiteSpace(identifierText, nameof(identifier));
 
         var sorted = new SortedDictionary<String, String>(StringComparer.Ordinal);
@@ -45,7 +50,7 @@ public static class CacheKeyFactory
             ArgumentException.ThrowIfNullOrWhiteSpace(name, nameof(parameters));
             ArgumentNullException.ThrowIfNull(value, nameof(parameters));
 
-            var valueText = Format(value);
+            var valueText = Formatter.Format(value);
             ArgumentException.ThrowIfNullOrWhiteSpace(valueText, nameof(parameters));
 
             if (! sorted.TryAdd(name, valueText))
@@ -70,7 +75,7 @@ public static class CacheKeyFactory
         var separatorIndex = key.IndexOf(IdentifierSeparator);
         if (separatorIndex < 0)
         {
-            if (! CacheKeyEncoding.TryDecode(key, out var resourceOnly))
+            if (! TryDecode(key, out var resourceOnly))
                 return false;
 
             parts = new CacheKeyParts(resourceOnly, null, ReadOnlyDictionary<String, String>.Empty);
@@ -79,9 +84,9 @@ public static class CacheKeyFactory
         }
 
         var segments = key[(separatorIndex + 1)..].Split(ParameterSeparator);
-        if (! CacheKeyEncoding.TryDecode(key[..separatorIndex], out var resource))
+        if (! TryDecode(key[..separatorIndex], out var resource))
             return false;
-        if (! CacheKeyEncoding.TryDecode(segments[0], out var identifier))
+        if (! TryDecode(segments[0], out var identifier))
             return false;
         if (! TryParseParameters(segments.AsSpan(1), out var parameters))
             return false;
@@ -91,41 +96,76 @@ public static class CacheKeyFactory
         return true;
     }
 
+    private static void AppendEncoded(StringBuilder builder, String text)
+    {
+        foreach (var character in text)
+        {
+            if (ReservedCharacters.Contains(character))
+                builder.Append(EscapeCharacter).Append(((Int32) character).ToString("X2", CultureInfo.InvariantCulture));
+            else
+                builder.Append(character);
+        }
+    }
+
     private static String Build(String resource, String? identifier, IEnumerable<KeyValuePair<String, String>> parameters)
     {
         var builder = new StringBuilder();
 
-        CacheKeyEncoding.Append(builder, resource);
+        AppendEncoded(builder, resource);
 
         if (identifier is null)
             return builder.ToString();
 
         builder.Append(IdentifierSeparator);
-        CacheKeyEncoding.Append(builder, identifier);
+        AppendEncoded(builder, identifier);
 
         foreach (var (name, value) in parameters)
         {
             builder.Append(ParameterSeparator);
-            CacheKeyEncoding.Append(builder, name);
+            AppendEncoded(builder, name);
             builder.Append(ParameterAssignment);
-            CacheKeyEncoding.Append(builder, value);
+            AppendEncoded(builder, value);
         }
 
         return builder.ToString();
     }
 
-    private static String Format(Object value)
+    private static Boolean TryDecode(String text, [NotNullWhen(true)] out String? decoded)
     {
-        return value switch
+        decoded = null;
+
+        if (String.IsNullOrWhiteSpace(text))
+            return false;
+
+        if (text.AsSpan().IndexOfAny(ReservedCharacters) < 0)
         {
-            DateOnly date => date.ToString("O", CultureInfo.InvariantCulture),
-            DateTime dateTime => dateTime.ToString("O", CultureInfo.InvariantCulture),
-            DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("O", CultureInfo.InvariantCulture),
-            String text => text,
-            TimeOnly time => time.ToString("O", CultureInfo.InvariantCulture),
-            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
-            _ => value.ToString() ?? String.Empty
-        };
+            decoded = text;
+
+            return true;
+        }
+
+        var builder = new StringBuilder(text.Length);
+        for (var i = 0; i < text.Length; i++)
+        {
+            var character = text[i];
+            if (character == EscapeCharacter)
+            {
+                if (! TryReadEscape(text, i, out character))
+                    return false;
+
+                i += 2;
+            }
+            else if (ReservedCharacters.Contains(character))
+            {
+                return false;
+            }
+
+            builder.Append(character);
+        }
+
+        decoded = builder.ToString();
+
+        return true;
     }
 
     private static Boolean TryParseParameters(ReadOnlySpan<String> segments, [NotNullWhen(true)] out IReadOnlyDictionary<String, String>? parameters)
@@ -145,9 +185,9 @@ public static class CacheKeyFactory
             var assignmentIndex = segment.IndexOf(ParameterAssignment);
             if (assignmentIndex < 0)
                 return false;
-            if (! CacheKeyEncoding.TryDecode(segment[..assignmentIndex], out var name))
+            if (! TryDecode(segment[..assignmentIndex], out var name))
                 return false;
-            if (! CacheKeyEncoding.TryDecode(segment[(assignmentIndex + 1)..], out var value))
+            if (! TryDecode(segment[(assignmentIndex + 1)..], out var value))
                 return false;
             if (! parsed.TryAdd(name, value))
                 return false;
@@ -156,5 +196,23 @@ public static class CacheKeyFactory
         parameters = parsed;
 
         return true;
+    }
+
+    private static Boolean TryReadEscape(String text, Int32 index, out Char character)
+    {
+        character = default;
+
+        if (index + 2 >= text.Length)
+            return false;
+
+        var digits = text.AsSpan(index + 1, 2);
+        if (digits.ContainsAnyInRange('a', 'f'))
+            return false;
+        if (! Byte.TryParse(digits, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var code))
+            return false;
+
+        character = (Char) code;
+
+        return ReservedCharacters.Contains(character);
     }
 }

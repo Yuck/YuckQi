@@ -320,10 +320,182 @@ public class UnitOfWorkTests
         Assert.Throws<ObjectDisposedException>(() => uow.SaveChanges());
     }
 
+    [Test]
+    public void Constructor_WithInterfaceScope_UsesGivenScope()
+    {
+        var scope = new CustomScope("given");
+        var uow = new UnitOfWork<ICustomScope>(new Dictionary<Type, IDictionary>(), scope);
+
+        Assert.That(uow.Scope, Is.SameAs(scope));
+    }
+
+    [Test]
+    public void Constructor_WithScopeThatCannotBeCreated_ThrowsMissingMethodException()
+    {
+        Assert.Throws<MissingMethodException>(() => _ = new UnitOfWork<ICustomScope>(new Dictionary<Type, IDictionary>()));
+    }
+
+    [Test]
+    public void SaveChanges_WhileReading_NeverHidesUnchangedEntities()
+    {
+        var store = new ConcurrentDictionary<Int32, SurLaTable>(Enumerable.Range(1, 500).Select(t => new KeyValuePair<Int32, SurLaTable>(t, new SurLaTable { Identifier = t })));
+        var uow = new UnitOfWork<Object>(CreateRegistry(store));
+        var entities = uow.GetEntities<SurLaTable, Int32>();
+        var missing = 0;
+        var isSaving = true;
+        var reader = Task.Run(() =>
+        {
+            while (Volatile.Read(ref isSaving))
+                if (! entities.ContainsKey(500))
+                    Interlocked.Increment(ref missing);
+        });
+
+        for (var i = 0; i < 200; i++)
+            uow.SaveChanges();
+
+        Volatile.Write(ref isSaving, false);
+        reader.Wait();
+
+        Assert.That(missing, Is.Zero);
+    }
+
+    [Test]
+    public void SaveChanges_WhenAnotherUnitOfWorkDeleted_RemovesStagedEntity()
+    {
+        var store = new ConcurrentDictionary<Int32, SurLaTable> { [1] = new SurLaTable { Identifier = 1 }, [2] = new SurLaTable { Identifier = 2 } };
+        var uow = new UnitOfWork<Object>(CreateRegistry(store));
+        var entities = uow.GetEntities<SurLaTable, Int32>();
+
+        store.TryRemove(1, out _);
+        uow.SaveChanges();
+
+        Assert.That(entities.Keys, Is.EqualTo(new[] { 2 }));
+    }
+
+    [Test]
+    public void SaveChanges_WhenUnitsHaveTheirOwnMaps_OnlyFirstCreationIsSaved()
+    {
+        var store = new ConcurrentDictionary<Int32, SurLaTable>();
+        var units = Enumerable.Range(0, 16).Select(t => new UnitOfWork<Object>(CreateRegistry(store))).ToList();
+        var failures = 0;
+
+        foreach (var unit in units)
+            unit.GetEntities<SurLaTable, Int32>().TryAdd(1, new SurLaTable { Identifier = 1 });
+
+        Parallel.ForEach(units, t =>
+        {
+            try
+            {
+                t.SaveChanges();
+            }
+            catch (CreationException<SurLaTable>)
+            {
+                Interlocked.Increment(ref failures);
+            }
+        });
+
+        Assert.That(failures, Is.EqualTo(15));
+    }
+
+    [Test]
+    public void SaveChanges_WhenUnitsStageTypesInDifferentOrder_DoesNotDeadlock()
+    {
+        var registry = new Dictionary<Type, IDictionary> { { typeof(OtherTable), new ConcurrentDictionary<Int32, OtherTable>() }, { typeof(SurLaTable), new ConcurrentDictionary<Int32, SurLaTable>() } };
+        var first = Task.Run(() => Save(t => t.GetEntities<OtherTable, Int32>(), t => t.GetEntities<SurLaTable, Int32>()));
+        var second = Task.Run(() => Save(t => t.GetEntities<SurLaTable, Int32>(), t => t.GetEntities<OtherTable, Int32>()));
+
+        var completed = Task.WhenAll(first, second).Wait(TimeSpan.FromSeconds(30));
+
+        Assert.That(completed, Is.True);
+
+        void Save(params Action<UnitOfWork<Object>>[] stages)
+        {
+            for (var i = 0; i < 2000; i++)
+            {
+                using var uow = new UnitOfWork<Object>(registry);
+
+                foreach (var stage in stages)
+                    stage(uow);
+
+                uow.SaveChanges();
+            }
+        }
+    }
+
+    [Test]
+    public void SaveChanges_WhenRevisedEntityWasDeleted_ThrowsRevisionExceptionAndAppliesNothing()
+    {
+        var store = new ConcurrentDictionary<Int32, SurLaTable> { [1] = new SurLaTable { Identifier = 1 } };
+        var registry = CreateRegistry(store);
+        using var first = new UnitOfWork<Object>(registry);
+        using var second = new UnitOfWork<Object>(registry);
+
+        new RevisionHandler<SurLaTable, Int32, Object>(first.GetEntities<SurLaTable, Int32>()).Revise(new SurLaTable { Identifier = 1, Name = "Revised" }, first.Scope);
+        new CreationHandler<SurLaTable, Int32, Object>(first.GetEntities<SurLaTable, Int32>()).Create(new SurLaTable { Identifier = 2 }, first.Scope);
+        new PhysicalDeletionHandler<SurLaTable, Int32, Object>(second.GetEntities<SurLaTable, Int32>()).Delete(new SurLaTable { Identifier = 1 }, second.Scope);
+
+        second.SaveChanges();
+
+        Assert.Throws<RevisionException<SurLaTable, Int32>>(() => first.SaveChanges());
+        Assert.That(store, Is.Empty);
+    }
+
+    [Test]
+    public void SaveChanges_WhenUnrevisedOrDeletedEntityWasDeleted_DoesNotThrow()
+    {
+        var store = new ConcurrentDictionary<Int32, SurLaTable> { [1] = new SurLaTable { Identifier = 1 }, [2] = new SurLaTable { Identifier = 2 } };
+        using var uow = new UnitOfWork<Object>(CreateRegistry(store));
+
+        new PhysicalDeletionHandler<SurLaTable, Int32, Object>(uow.GetEntities<SurLaTable, Int32>()).Delete(new SurLaTable { Identifier = 1 }, uow.Scope);
+
+        store.Clear();
+
+        Assert.DoesNotThrow(uow.SaveChanges);
+        Assert.That(store, Is.Empty);
+    }
+
+    [Test]
+    public void Handlers_AfterDispose_ThrowObjectDisposedException()
+    {
+        var store = new ConcurrentDictionary<Int32, SurLaTable> { [1] = new SurLaTable { Identifier = 1 } };
+        var uow = new UnitOfWork<Object>(CreateRegistry(store));
+        var entities = uow.GetEntities<SurLaTable, Int32>();
+        var scope = uow.Scope;
+
+        uow.Dispose();
+        uow.Dispose();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<ObjectDisposedException>(() => new CreationHandler<SurLaTable, Int32, Object>(entities).Create(new SurLaTable { Identifier = 2 }, scope));
+            Assert.Throws<ObjectDisposedException>(() => new PhysicalDeletionHandler<SurLaTable, Int32, Object>(entities).Delete(new SurLaTable { Identifier = 1 }, scope));
+            Assert.Throws<ObjectDisposedException>(() => new RetrievalHandler<SurLaTable, Int32, Object>(entities).Get(1, scope));
+            Assert.Throws<ObjectDisposedException>(() => new RevisionHandler<SurLaTable, Int32, Object>(entities).Revise(new SurLaTable { Identifier = 1 }, scope));
+        }
+    }
+
+    [Test]
+    public void GetEntities_WhenStoreHasComparer_UsesIt()
+    {
+        var store = new ConcurrentDictionary<String, NamedTable>(StringComparer.OrdinalIgnoreCase) { ["a"] = new NamedTable { Identifier = "a" } };
+        using var uow = new UnitOfWork<Object>(new Dictionary<Type, IDictionary> { { typeof(NamedTable), store } });
+
+        Assert.That(uow.GetEntities<NamedTable, String>().ContainsKey("A"), Is.True);
+    }
+
     private static Dictionary<Type, IDictionary> CreateRegistry(ConcurrentDictionary<Int32, SurLaTable> store)
     {
         return new Dictionary<Type, IDictionary> { { typeof(SurLaTable), store } };
     }
+
+    private sealed record CustomScope(String Name) : ICustomScope;
+
+    private interface ICustomScope
+    {
+        String Name { get; }
+    }
+
+    public record NamedTable : DomainEntityBase<String>;
 
     public record OtherTable : DomainEntityBase<Int32>, ICreationMoment
     {

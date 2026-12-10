@@ -9,6 +9,8 @@ public sealed class RecordSchema<TRecord>
 {
     private const String OrdinalParameterPrefix = "c";
 
+    private static readonly HashSet<Type> GeneratedKeyTypes = [typeof(Int16), typeof(Int32), typeof(Int64), typeof(UInt16), typeof(UInt32), typeof(UInt64)];
+
     private readonly PropertyInfo? _assignableKey;
     private readonly HashSet<String> _constructorParameterNames;
     private readonly KeyValueConverter _converter = new();
@@ -16,6 +18,22 @@ public sealed class RecordSchema<TRecord>
     private readonly PropertyInfo[] _keys;
     private readonly MappedColumn[] _mappedColumns;
     private readonly PropertyInfo[] _mappedProperties;
+
+    public static RecordSchema<TRecord> Default { get; } = new();
+
+    public PropertyInfo? GeneratedKeyProperty { get; }
+
+    public IReadOnlyList<PropertyInfo> InsertableProperties { get; }
+
+    public IReadOnlyList<PropertyInfo> KeyProperties => _keys;
+
+    public String? SchemaName { get; }
+
+    public IReadOnlyList<PropertyInfo> SelectableProperties { get; }
+
+    public String TableName { get; }
+
+    public IReadOnlyList<PropertyInfo> UpdatableProperties { get; }
 
     private RecordSchema()
     {
@@ -42,22 +60,6 @@ public sealed class RecordSchema<TRecord>
         UpdatableProperties = _mappedProperties.Where(t => ! _keys.Contains(t) && ! IsAttributeDefined(t, typeof(IgnoreUpdateAttribute)) && IsWritable(t)).ToArray();
     }
 
-    public static RecordSchema<TRecord> Default { get; } = new();
-
-    public PropertyInfo? GeneratedKeyProperty { get; }
-
-    public IReadOnlyList<PropertyInfo> InsertableProperties { get; }
-
-    public IReadOnlyList<PropertyInfo> KeyProperties => _keys;
-
-    public String? SchemaName { get; }
-
-    public IReadOnlyList<PropertyInfo> SelectableProperties { get; }
-
-    public String TableName { get; }
-
-    public IReadOnlyList<PropertyInfo> UpdatableProperties { get; }
-
     public String GetColumnName(PropertyInfo property)
     {
         ArgumentNullException.ThrowIfNull(property);
@@ -70,6 +72,13 @@ public sealed class RecordSchema<TRecord>
     public String GetColumnName(String fieldName)
     {
         return GetColumnName(GetProperty(fieldName));
+    }
+
+    public Type GetKeyValueType(PropertyInfo property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+
+        return _converter.GetWrappedType(property.PropertyType);
     }
 
     public String GetParameterName(PropertyInfo property, ParameterNaming naming)
@@ -109,11 +118,30 @@ public sealed class RecordSchema<TRecord>
         throw new ArgumentException($"'{fieldName}' does not identify exactly one mapped property or column of {typeof(TRecord).Name}.", nameof(fieldName));
     }
 
-    internal Object? AssignKey(TRecord record)
+    public Boolean IsNullable(PropertyInfo property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+
+        if (IsRequired(property))
+            return false;
+        if (property.PropertyType.IsValueType)
+            return Nullable.GetUnderlyingType(property.PropertyType) is not null;
+
+        return new NullabilityInfoContext().Create(property).ReadState != NullabilityState.NotNull;
+    }
+
+    public Boolean IsRequired(PropertyInfo property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+
+        return _keys.Contains(property) || IsAttributeDefined(property, typeof(RequiredAttribute));
+    }
+
+    internal Object? AssignKey(TRecord record, Boolean allowsDefault)
     {
         ArgumentNullException.ThrowIfNull(record);
 
-        if (_assignableKey is null || ! IsEmptyGuid(_assignableKey.GetValue(record)))
+        if (_assignableKey is null || ! IsUnassigned(_assignableKey.GetValue(record), allowsDefault))
             return null;
 
         var key = _converter.Wrap(Guid.CreateVersion7(), _assignableKey.PropertyType);
@@ -132,11 +160,6 @@ public sealed class RecordSchema<TRecord>
             throw new InvalidOperationException($"{typeof(TRecord).Name} has a composite key ({String.Join(", ", _keys.Select(t => t.Name))}), so its key value must have one public property for each key property; {key.GetType().Name} has none named {property.Name}.");
 
         return source.GetValue(key);
-    }
-
-    internal Type GetKeyValueType(PropertyInfo property)
-    {
-        return _converter.GetWrappedType(property.PropertyType);
     }
 
     internal TIdentifier? ToIdentifier<TIdentifier>(Object? generatedKey)
@@ -188,6 +211,18 @@ public sealed class RecordSchema<TRecord>
         return matches.Length == 1 ? matches[0].Property : null;
     }
 
+    private PropertyInfo? GetAssignableKey()
+    {
+        if (_keys.Length != 1 || GeneratedKeyProperty is not null)
+            return null;
+
+        var key = _keys[0];
+        if (key.SetMethod is null || ! IsWritable(key))
+            return null;
+
+        return GetKeyValueType(key) == typeof(Guid) ? key : null;
+    }
+
     private static Boolean? GetAttributeBoolean(Attribute? attribute, String propertyName)
     {
         return attribute?.GetType().GetProperty(propertyName)?.GetValue(attribute) as Boolean?;
@@ -206,18 +241,6 @@ public sealed class RecordSchema<TRecord>
         return names.ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
-    private PropertyInfo? GetAssignableKey()
-    {
-        if (_keys.Length != 1 || GeneratedKeyProperty is not null)
-            return null;
-
-        var key = _keys[0];
-        if (key.SetMethod is null || ! IsWritable(key))
-            return null;
-
-        return GetKeyValueType(key) == typeof(Guid) ? key : null;
-    }
-
     private PropertyInfo? GetGeneratedKey()
     {
         if (_keys.Length != 1)
@@ -229,7 +252,7 @@ public sealed class RecordSchema<TRecord>
         if (IsAttributeDefined(key, typeof(RequiredAttribute)) || IsAttributeDefined(typeof(TRecord), typeof(RequiredAttribute)))
             return null;
 
-        return IsInteger(GetKeyValueType(key)) ? key : null;
+        return GeneratedKeyTypes.Contains(GetKeyValueType(key)) ? key : null;
     }
 
     private PropertyInfo[] GetKeyProperties()
@@ -247,7 +270,7 @@ public sealed class RecordSchema<TRecord>
 
     private static IEnumerable<Attribute> GetMatchingAttributes(MemberInfo member, Type preferred)
     {
-        return member.GetCustomAttributes(true).OfType<Attribute>().Where(t => t.GetType().Name == preferred.Name);
+        return Attribute.GetCustomAttributes(member, true).Where(t => t.GetType().Name == preferred.Name);
     }
 
     private static Boolean HasAutoPropertyBackingField(PropertyInfo property)
@@ -268,26 +291,6 @@ public sealed class RecordSchema<TRecord>
         return IsAttributeDefined(property, typeof(KeyAttribute)) || String.Equals(property.Name, "Id", StringComparison.OrdinalIgnoreCase);
     }
 
-    private Boolean IsEmptyGuid(Object? value)
-    {
-        if (value is null)
-            return true;
-
-        return _converter.ToScalar(value) switch
-        {
-            null => true,
-            Guid guid => guid == Guid.Empty,
-            _ => false
-        };
-    }
-
-    private static Boolean IsInteger(Type type)
-    {
-        var underlying = Nullable.GetUnderlyingType(type) ?? type;
-
-        return underlying == typeof(Int16) || underlying == typeof(Int32) || underlying == typeof(Int64);
-    }
-
     private Boolean IsMapped(PropertyInfo property, Boolean hasDeclaredKey)
     {
         if (! property.CanRead || property.GetIndexParameters().Length != 0)
@@ -299,6 +302,19 @@ public sealed class RecordSchema<TRecord>
             return false;
 
         return property.CanWrite || HasAutoPropertyBackingField(property) || _constructorParameterNames.Contains(property.Name);
+    }
+
+    private Boolean IsUnassigned(Object? value, Boolean allowsDefault)
+    {
+        if (value is null)
+            return true;
+
+        return _converter.ToScalar(value) switch
+        {
+            null => true,
+            Guid guid => guid == Guid.Empty && ! allowsDefault,
+            _ => false
+        };
     }
 
     private static Boolean IsWritable(PropertyInfo property)

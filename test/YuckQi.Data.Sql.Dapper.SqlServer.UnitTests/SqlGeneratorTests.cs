@@ -40,7 +40,7 @@ public class SqlGeneratorTests
         var sort = new List<SortCriteria> { new("Name", SortOrder.Descending) };
         var sql = generator.GenerateSearchQuery(parameters, page, sort).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select [Id], [Name] from [SurLaTable] where ([Name] = @p0) order by [Name] desc offset 50 rows fetch first 50 rows only;"));
+        Assert.That(sql, Is.EqualTo("select [Id], [Name] from [SurLaTable] where ([Name] = @p0) order by [Name] desc, [Id] offset 50 rows fetch first 50 rows only;"));
     }
 
     [Test]
@@ -64,13 +64,13 @@ public class SqlGeneratorTests
     }
 
     [Test]
-    public void GenerateGetQuery_WithNotEqualOperation_IsValid()
+    public void GenerateGetQuery_WithNotEqualOperation_IncludesNull()
     {
         var generator = new SqlGenerator<SurLaTableRecord>();
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.NotEqual, "Some Guy") };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select [Id], [Name] from [SurLaTable] where ([Name] != @p0);"));
+        Assert.That(sql, Is.EqualTo("select [Id], [Name] from [SurLaTable] where ([Name] != @p0 or [Name] is null);"));
     }
 
     [Test]
@@ -150,6 +150,59 @@ public class SqlGeneratorTests
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
         Assert.That(sql, Is.EqualTo("select [Id], [Name] from [SurLaTable] where ([Name] in (@p0_0,@p0_1,@p0_2,@p0_3));"));
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithInValuesAtParameterLimit_UsesOneParameterPerValue()
+    {
+        var sql = new SqlGenerator<SurLaTableRecord>().GenerateGetQuery([new FilterCriteria("Id", FilterOperation.In, Enumerable.Range(0, 2098).ToArray())]);
+
+        Assert.That(sql, Does.Contain("@p0_2097").And.Not.Contain("openjson"));
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithIntegersOverParameterLimit_UsesOneJsonParameter()
+    {
+        var parameters = new[] { new FilterCriteria("Name", "Bill"), new FilterCriteria("Id", FilterOperation.In, Enumerable.Range(0, 2098).ToArray()) };
+        var sql = new SqlGenerator<SurLaTableRecord>().GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Is.EqualTo("select [Id], [Name] from [SurLaTable] where ([Name] = @p0) and ([Id] in (select [value] from openjson(@p1) with ([value] bigint '$')));"));
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithStringsOverParameterLimitAndNull_UsesOneJsonParameterOrNull()
+    {
+        var parameters = new[] { new FilterCriteria("Name", FilterOperation.In, Enumerable.Range(0, 3000).Select(t => $"{t}").Append(null).ToArray()) };
+        var sql = new SqlGenerator<SurLaTableRecord>().GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Is.EqualTo("select [Id], [Name] from [SurLaTable] where ([Name] in (select [value] from openjson(@p0) with ([value] nvarchar(max) '$')) or [Name] is null);"));
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithGuidsOverParameterLimit_UsesUniqueIdentifiers()
+    {
+        var parameters = new[] { new FilterCriteria("Name", FilterOperation.In, Enumerable.Range(0, 3000).Select(_ => Guid.NewGuid()).ToArray()) };
+
+        Assert.That(new SqlGenerator<SurLaTableRecord>().GenerateGetQuery(parameters), Does.Contain("openjson(@p0) with ([value] uniqueidentifier '$')"));
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithDatesOverParameterLimit_UsesOneParameterPerValue()
+    {
+        var parameters = new[] { new FilterCriteria("Name", FilterOperation.In, Enumerable.Range(0, 3000).Select(t => DateTime.UnixEpoch.AddDays(t)).ToArray()) };
+
+        Assert.That(new SqlGenerator<SurLaTableRecord>().GenerateGetQuery(parameters), Does.Contain("@p0_2999").And.Not.Contain("openjson"));
+    }
+
+    [Test]
+    public void GenerateCountQuery_OverParameterLimit_MatchesBoundParameters()
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>();
+        var parameters = new[] { new FilterCriteria("Id", FilterOperation.In, Enumerable.Range(0, 3000).ToArray()), new FilterCriteria("Name", "Bill") };
+        var bound = parameters.ToDynamicParameters(generator.DbTypeMap, generator.ParameterLimit).ParameterNames;
+        var referenced = Regex.Matches(generator.GenerateCountQuery(parameters), @"@(\w+)").Select(t => t.Groups[1].Value);
+
+        Assert.That(referenced, Is.EquivalentTo(bound));
     }
 
     [Test]
@@ -239,7 +292,7 @@ public class SqlGeneratorTests
         var sort = new List<SortCriteria> { new("DisplayName", SortOrder.Ascending) };
         var sql = generator.GenerateSearchQuery(parameters, page, sort).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select [Id], [display_name] [DisplayName] from [ColumnMapped] order by [display_name] offset 0 rows fetch first 10 rows only;"));
+        Assert.That(sql, Is.EqualTo("select [Id], [display_name] [DisplayName] from [ColumnMapped] order by [display_name], [Id] offset 0 rows fetch first 10 rows only;"));
     }
 
     [Test]
@@ -339,6 +392,22 @@ public class SqlGeneratorTests
     }
 
     [Test]
+    public void GenerateGetQuery_WithNullValues_ParameterNamesMatchDynamicParameters()
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>();
+        var parameters = new[] { new FilterCriteria("Name", null), new FilterCriteria("Name", FilterOperation.NotEqual, null), new FilterCriteria("Id", FilterOperation.GreaterThan, null), new FilterCriteria("Id", 1) };
+        var sql = generator.GenerateGetQuery(parameters);
+        var bound = parameters.ToDynamicParameters().ParameterNames.ToList();
+        var referenced = Regex.Matches(sql, @"@(p\d+(?:_\d+)?)\b").Select(t => t.Groups[1].Value).ToList();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(bound, Is.EqualTo(new[] { "p3" }));
+            Assert.That(referenced, Is.EqualTo(bound));
+        }
+    }
+
+    [Test]
     public void GenerateGetQuery_ParameterNames_MatchDynamicParameters()
     {
         var generator = new SqlGenerator<SurLaTableRecord>();
@@ -391,7 +460,7 @@ public class SqlGeneratorTests
     }
 
     [Test]
-    public void GenerateSearchQuery_WithSort_DoesNotAddKeyColumns()
+    public void GenerateSearchQuery_WithSort_AddsOtherKeyColumns()
     {
         var generator = new SqlGenerator<KeyedRecord>();
         var parameters = Array.Empty<FilterCriteria>();
@@ -399,7 +468,7 @@ public class SqlGeneratorTests
         var sort = new List<SortCriteria> { new("Id", SortOrder.Descending) };
         var sql = generator.GenerateSearchQuery(parameters, page, sort).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select [TenantId], [record_code] [Code], [Id] from [Keyed] order by [Id] desc offset 0 rows fetch first 10 rows only;"));
+        Assert.That(sql, Is.EqualTo("select [TenantId], [record_code] [Code], [Id] from [Keyed] order by [Id] desc, [TenantId], [record_code] offset 0 rows fetch first 10 rows only;"));
     }
 
     [Test]
@@ -500,5 +569,15 @@ public class SqlGeneratorTests
         public String Code { get; set; } = String.Empty;
 
         public Int32 Id { get; set; }
+    }
+
+    [Test]
+    public void GenerateCountQuery_WithNotEqualOperationOnKey_ComparesOnly()
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>();
+        var parameters = new[] { new FilterCriteria("Id", FilterOperation.NotEqual, 1) };
+        var sql = generator.GenerateCountQuery(parameters).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Does.Contain("where ([Id] != @p0)"));
     }
 }

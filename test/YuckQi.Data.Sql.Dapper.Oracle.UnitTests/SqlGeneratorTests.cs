@@ -41,7 +41,7 @@ public class SqlGeneratorTests
         var sort = new List<SortCriteria> { new("Name", SortOrder.Descending) };
         var sql = generator.GenerateSearchQuery(parameters, page, sort).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" = :p0) order by \"Name\" desc offset 50 rows fetch first 50 rows only"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" = :p0) order by \"Name\" desc nulls last, \"Id\" offset 50 rows fetch first 50 rows only"));
     }
 
     [Test]
@@ -65,13 +65,13 @@ public class SqlGeneratorTests
     }
 
     [Test]
-    public void GenerateGetQuery_WithNotEqualOperation_IsValid()
+    public void GenerateGetQuery_WithNotEqualOperation_IncludesNull()
     {
         var generator = new SqlGenerator<SurLaTableRecord>();
         var parameters = new[] { new FilterCriteria("Name", FilterOperation.NotEqual, "Some Guy") };
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" != :p0)"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" != :p0 or \"Name\" is null)"));
     }
 
     [Test]
@@ -151,6 +151,35 @@ public class SqlGeneratorTests
         var sql = generator.GenerateGetQuery(parameters).Replace(Environment.NewLine, " ");
 
         Assert.That(sql, Is.EqualTo("select \"Id\", \"Name\" from \"SurLaTable\" where (\"Name\" in (:p0_0,:p0_1,:p0_2,:p0_3))"));
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithThousandInValues_UsesOneList()
+    {
+        var sql = new SqlGenerator<SurLaTableRecord>().GenerateGetQuery([new FilterCriteria("Id", FilterOperation.In, Enumerable.Range(0, 1000).ToArray())]);
+
+        Assert.That(sql.Split("\"Id\" in (").Length - 1, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithMoreThanThousandInValues_SplitsList()
+    {
+        var sql = new SqlGenerator<SurLaTableRecord>().GenerateGetQuery([new FilterCriteria("Id", FilterOperation.In, Enumerable.Range(0, 2001).ToArray())]);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(sql, Does.Contain("where (\"Id\" in (:p0_0,"));
+            Assert.That(sql, Does.Contain(":p0_999) or \"Id\" in (:p0_1000,"));
+            Assert.That(sql, Does.EndWith(":p0_1999) or \"Id\" in (:p0_2000))"));
+        }
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithMoreThanThousandInValuesAndNull_SplitsListAndMatchesNull()
+    {
+        var sql = new SqlGenerator<SurLaTableRecord>().GenerateGetQuery([new FilterCriteria("Name", FilterOperation.In, Enumerable.Range(0, 1001).Select(t => $"{t}").Append(null).ToArray())]);
+
+        Assert.That(sql, Does.EndWith(":p0_999) or \"Name\" in (:p0_1000) or \"Name\" is null)"));
     }
 
     [Test]
@@ -240,7 +269,7 @@ public class SqlGeneratorTests
         var sort = new List<SortCriteria> { new("DisplayName", SortOrder.Ascending) };
         var sql = generator.GenerateSearchQuery(parameters, page, sort).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"Id\", \"display_name\" \"DisplayName\" from \"ColumnMapped\" order by \"display_name\" offset 0 rows fetch first 10 rows only"));
+        Assert.That(sql, Is.EqualTo("select \"Id\", \"display_name\" \"DisplayName\" from \"ColumnMapped\" order by \"display_name\" nulls first, \"Id\" offset 0 rows fetch first 10 rows only"));
     }
 
     [Test]
@@ -340,6 +369,41 @@ public class SqlGeneratorTests
     }
 
     [Test]
+    public void GenerateGetQuery_WithNullValues_ParameterNamesMatchDynamicParameters()
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>();
+        var parameters = new[] { new FilterCriteria("Name", null), new FilterCriteria("Name", FilterOperation.NotEqual, null), new FilterCriteria("Id", FilterOperation.GreaterThan, null), new FilterCriteria("Id", 1) };
+        var sql = generator.GenerateGetQuery(parameters);
+        var bound = parameters.ToDynamicParameters().ParameterNames.ToList();
+        var referenced = Regex.Matches(sql, @":(p\d+(?:_\d+)?)\b").Select(t => t.Groups[1].Value).ToList();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(bound, Is.EqualTo(new[] { "p3" }));
+            Assert.That(referenced, Is.EqualTo(bound));
+        }
+    }
+
+    [TestCase(FilterOperation.Equal, "(\"Name\" = :p0 or \"Name\" is null)")]
+    [TestCase(FilterOperation.NotEqual, "(\"Name\" != :p0 or \"Name\" is not null)")]
+    public void GenerateGetQuery_WithEmptyString_ComparesWithNull(FilterOperation operation, String expected)
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>();
+        var sql = generator.GenerateGetQuery([new FilterCriteria("Name", operation, "")]);
+
+        Assert.That(sql, Does.EndWith($"where {expected}"));
+    }
+
+    [Test]
+    public void GenerateGetQuery_WithInOperation_AndEmptyString_MatchesNull()
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>();
+        var sql = generator.GenerateGetQuery([new FilterCriteria("Name", FilterOperation.In, new[] { "", "Bill" })]);
+
+        Assert.That(sql, Does.EndWith("where (\"Name\" in (:p0_0,:p0_1) or \"Name\" is null)"));
+    }
+
+    [Test]
     public void GenerateGetQuery_ParameterNames_MatchDynamicParameters()
     {
         var generator = new SqlGenerator<SurLaTableRecord>();
@@ -402,7 +466,17 @@ public class SqlGeneratorTests
     }
 
     [Test]
-    public void GenerateSearchQuery_WithSort_DoesNotAddKeyColumns()
+    public void GenerateSearchQuery_WithSorts_OrdersNullsLowest()
+    {
+        var generator = new SqlGenerator<SortableRecord>();
+        var sort = new List<SortCriteria> { new("Age", SortOrder.Ascending), new("Name", SortOrder.Descending), new("Code", SortOrder.Ascending), new("Id", SortOrder.Ascending) };
+        var sql = generator.GenerateSearchQuery([], new Page(1, 10), sort).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Does.Contain("order by \"Age\" nulls first, \"Name\" desc nulls last, \"Code\", \"Id\" "));
+    }
+
+    [Test]
+    public void GenerateSearchQuery_WithSort_AddsOtherKeyColumns()
     {
         var generator = new SqlGenerator<KeyedRecord>();
         var parameters = Array.Empty<FilterCriteria>();
@@ -410,7 +484,7 @@ public class SqlGeneratorTests
         var sort = new List<SortCriteria> { new("Id", SortOrder.Descending) };
         var sql = generator.GenerateSearchQuery(parameters, page, sort).Replace(Environment.NewLine, " ");
 
-        Assert.That(sql, Is.EqualTo("select \"TenantId\", \"record_code\" \"Code\", \"Id\" from \"Keyed\" order by \"Id\" desc offset 0 rows fetch first 10 rows only"));
+        Assert.That(sql, Is.EqualTo("select \"TenantId\", \"record_code\" \"Code\", \"Id\" from \"Keyed\" order by \"Id\" desc, \"TenantId\", \"record_code\" offset 0 rows fetch first 10 rows only"));
     }
 
     [Test]
@@ -506,6 +580,18 @@ public class SqlGeneratorTests
         public String DisplayName { get; set; } = String.Empty;
     }
 
+    public class SortableRecord
+    {
+        public Int32 Id { get; set; }
+
+        public Int32? Age { get; set; }
+
+        [Required]
+        public String Code { get; set; } = String.Empty;
+
+        public String Name { get; set; } = String.Empty;
+    }
+
     [Table("QuotedColumn")]
     public class QuotedColumnRecord
     {
@@ -559,5 +645,15 @@ public class SqlGeneratorTests
         public String Code { get; set; } = String.Empty;
 
         public Int32 Id { get; set; }
+    }
+
+    [Test]
+    public void GenerateCountQuery_WithNotEqualOperationOnKey_ComparesOnly()
+    {
+        var generator = new SqlGenerator<SurLaTableRecord>();
+        var parameters = new[] { new FilterCriteria("Id", FilterOperation.NotEqual, 1) };
+        var sql = generator.GenerateCountQuery(parameters).Replace(Environment.NewLine, " ");
+
+        Assert.That(sql, Does.Contain("where (\"Id\" != :p0)"));
     }
 }

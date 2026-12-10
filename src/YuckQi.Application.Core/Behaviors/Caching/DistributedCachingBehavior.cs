@@ -14,16 +14,24 @@ public class DistributedCachingBehavior<TRequest, TResponse>(IDistributedCache c
     {
         var stopwatch = Stopwatch.StartNew();
         var type = typeof(TRequest).Name;
-        var key = request.CacheKey;
+        var key = (String) request.CacheKey;
+        if (String.IsNullOrWhiteSpace(key))
+        {
+            logger.LogWarning("Distributed cache skipped for '{type}' because its cache key is not set.", type);
+
+            return await next(request, cancellationToken);
+        }
+
         var settings = configuration.Value;
+        var serializer = new CachedResponseSerializer<TResponse>(settings.SerializerOptions);
         var storageKey = default(CacheStorageKey);
 
         try
         {
-            storageKey = await new DistributedCacheGeneration(cache).GetStorageKeyAsync(key, cancellationToken);
+            storageKey = await new DistributedCacheGeneration(cache, settings.CacheDuration).GetStorageKeyAsync(key, cancellationToken);
 
             var cached = storageKey is { IsNew: false } ? await cache.GetAsync(storageKey.Value, cancellationToken) : null;
-            if (cached is { Length: > 0 } && CachedResponse.TryDeserialize<TResponse>(cached, settings.SerializerOptions, out var result))
+            if (cached is { Length: > 0 } && serializer.TryDeserialize(cached, out var result))
             {
                 logger.LogInformation("Distributed cache hit for '{type}' with key '{key}' ({elapsed:g} elapsed).", type, key, stopwatch.Elapsed);
 
@@ -45,7 +53,7 @@ public class DistributedCachingBehavior<TRequest, TResponse>(IDistributedCache c
         if (response is null)
             return response;
 
-        if (CachedResponse.HasValidationErrors(response))
+        if (serializer.HasValidationErrors(response))
         {
             logger.LogInformation("Distributed cache set skipped for '{type}' with key '{key}' because the response has validation errors ({elapsed:g} elapsed).", type, key, stopwatch.Elapsed);
 
@@ -59,19 +67,19 @@ public class DistributedCachingBehavior<TRequest, TResponse>(IDistributedCache c
             return response;
         }
 
-        var options = new DistributedCacheEntryOptions();
-        var cacheDuration = settings.CacheDuration;
-        if (cacheDuration.HasValue)
-            options.SetAbsoluteExpiration(cacheDuration.Value);
-
         try
         {
-            if (! CachedResponse.TrySerialize(response, settings.SerializerOptions, out var bytes))
+            if (! serializer.TrySerialize(response, out var bytes))
             {
                 logger.LogWarning("Distributed cache set skipped for '{type}' with key '{key}' because '{response}' does not round-trip through System.Text.Json ({elapsed:g} elapsed).", type, key, typeof(TResponse).Name, stopwatch.Elapsed);
 
                 return response;
             }
+
+            var options = new DistributedCacheEntryOptions();
+            var cacheDuration = settings.CacheDuration;
+            if (cacheDuration.HasValue)
+                options.SetAbsoluteExpiration(cacheDuration.Value);
 
             await cache.SetAsync(storageKey.Value, bytes, options, cancellationToken);
 

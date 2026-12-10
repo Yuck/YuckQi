@@ -9,12 +9,12 @@ public sealed class CacheDependencyGraph : ICacheDependencyGraph
 {
     private readonly IReadOnlyDictionary<String, IReadOnlyList<Func<CacheKeyContext, IEnumerable<CacheKey>>>> _dependencies;
 
+    public static ICacheDependencyGraph Empty { get; } = new CacheDependencyGraph(new Dictionary<String, IReadOnlyList<Func<CacheKeyContext, IEnumerable<CacheKey>>>>());
+
     internal CacheDependencyGraph(IReadOnlyDictionary<String, IReadOnlyList<Func<CacheKeyContext, IEnumerable<CacheKey>>>> dependencies)
     {
         _dependencies = dependencies;
     }
-
-    public static ICacheDependencyGraph Empty { get; } = new CacheDependencyGraph(new Dictionary<String, IReadOnlyList<Func<CacheKeyContext, IEnumerable<CacheKey>>>>());
 
     public static ICacheDependencyGraph Create(Action<CacheDependencyGraphBuilder> configure)
     {

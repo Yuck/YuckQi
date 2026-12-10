@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Mediator;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
@@ -37,6 +38,20 @@ public class DistributedCachingBehaviorTests
 
             return new ValueTask<Int32>(42);
         }
+    }
+
+    [Test]
+    public async Task Handle_WhenCacheKeyIsDefault_CallsNextAndDoesNotCacheResponse()
+    {
+        var cache = CreateCache();
+        var behavior = CreateBehavior<Int32>(cache, new DistributedCachingBehaviorOptions());
+        var request = new CacheablePingRequest { CacheKey = default };
+
+        var first = await behavior.Handle(request, (t, u) => new ValueTask<Int32>(1), CancellationToken.None);
+        var second = await behavior.Handle(request, (t, u) => new ValueTask<Int32>(2), CancellationToken.None);
+
+        Assert.That(first, Is.EqualTo(1));
+        Assert.That(second, Is.EqualTo(2));
     }
 
     [Test]
@@ -227,10 +242,11 @@ public class DistributedCachingBehaviorTests
         var request = new CacheablePingRequest { CacheKey = "customers:list;page=2" };
 
         await cache.SetAsync("#g:customers", Encoding.UTF8.GetBytes("token"));
+        await cache.SetAsync("#g:customers:list", Encoding.UTF8.GetBytes("other"));
 
         await behavior.Handle(request, (t, u) => new ValueTask<Int32>(7), CancellationToken.None);
 
-        Assert.That(await cache.GetAsync("customers:list;page=2#token"), Is.Not.Null);
+        Assert.That(await cache.GetAsync("customers:list;page=2#token#other"), Is.Not.Null);
         Assert.That(Encoding.UTF8.GetString(await cache.GetAsync("#g:customers") ?? []), Is.EqualTo("token"));
     }
 
@@ -262,6 +278,76 @@ public class DistributedCachingBehaviorTests
         Assert.That(await cache.GetAsync("discount:50%"), Is.Null);
     }
 
+    [Test]
+    public async Task Handle_WhenCacheDurationIsNotSet_StoresEntryWithExpiration()
+    {
+        var cache = new Mock<IDistributedCache>();
+        var behavior = CreateBehavior<Int32>(cache.Object, new DistributedCachingBehaviorOptions());
+
+        await behavior.Handle(new CacheablePingRequest(), (t, u) => new ValueTask<Int32>(7), CancellationToken.None);
+
+        cache.Verify(t => t.SetAsync(It.Is<String>(u => u.StartsWith("ping#", StringComparison.Ordinal)), It.IsAny<Byte[]>(), It.Is<DistributedCacheEntryOptions>(u => u.AbsoluteExpirationRelativeToNow == TimeSpan.FromHours(1)), It.IsAny<CancellationToken>()), Times.Once);
+        cache.Verify(t => t.SetAsync("#g:ping", It.IsAny<Byte[]>(), It.Is<DistributedCacheEntryOptions>(u => u.AbsoluteExpirationRelativeToNow == null && u.SlidingExpiration == null), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Test]
+    public async Task Handle_WhenKeyHasParameters_StoresIdentifierGenerationWithSlidingExpiration()
+    {
+        var cache = new Mock<IDistributedCache>();
+        var behavior = CreateBehavior<Int32>(cache.Object, new DistributedCachingBehaviorOptions(TimeSpan.FromMinutes(5)));
+
+        await behavior.Handle(new CacheablePingRequest { CacheKey = "customers:list;page=2" }, (t, u) => new ValueTask<Int32>(7), CancellationToken.None);
+
+        cache.Verify(t => t.SetAsync("#g:customers:list", It.IsAny<Byte[]>(), It.Is<DistributedCacheEntryOptions>(u => u.SlidingExpiration == TimeSpan.FromMinutes(5)), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Test]
+    public async Task Handle_WhenNestedTypeGainsProperty_TreatsAsMiss()
+    {
+        var cache = CreateCache();
+        var before = CreateBehavior<IReadOnlyList<Contact>>(cache, new DistributedCachingBehaviorOptions { SerializerOptions = new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { RemoveName } } } });
+        var after = CreateBehavior<IReadOnlyList<Contact>>(cache, new DistributedCachingBehaviorOptions { SerializerOptions = new JsonSerializerOptions() });
+        var request = new CacheablePingRequest { CacheKey = "customer:42" };
+        var calls = 0;
+
+        await before.Handle(request, (t, u) => Next(), CancellationToken.None);
+        await before.Handle(request, (t, u) => Next(), CancellationToken.None);
+
+        var result = await after.Handle(request, (t, u) => Next(), CancellationToken.None);
+
+        Assert.That(calls, Is.EqualTo(2));
+        Assert.That(result.Single().Name, Is.EqualTo("Someone"));
+
+        ValueTask<IReadOnlyList<Contact>> Next()
+        {
+            calls++;
+
+            return new ValueTask<IReadOnlyList<Contact>>([new Contact { Id = 42, Name = "Someone" }]);
+        }
+
+        void RemoveName(JsonTypeInfo info)
+        {
+            foreach (var property in info.Properties.Where(t => t.Name == nameof(Contact.Name)).ToList())
+                info.Properties.Remove(property);
+        }
+    }
+
+    [Test]
+    public async Task Handle_WhenResponseContractChanged_TreatsAsMiss()
+    {
+        var cache = CreateCache();
+        var camelCase = new DistributedCachingBehaviorOptions { SerializerOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true } };
+        var before = CreateBehavior<CustomerSummary>(cache, camelCase);
+        var after = CreateBehavior<CustomerSummary>(cache, new DistributedCachingBehaviorOptions { SerializerOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true } });
+        var request = new CacheablePingRequest { CacheKey = "customer:42" };
+
+        await before.Handle(request, (t, u) => new ValueTask<CustomerSummary>(new CustomerSummary(42, "before")), CancellationToken.None);
+
+        var result = await after.Handle(request, (t, u) => new ValueTask<CustomerSummary>(new CustomerSummary(42, "after")), CancellationToken.None);
+
+        Assert.That(result.Name, Is.EqualTo("after"));
+    }
+
     private static DistributedCachingBehavior<CacheablePingRequest, TResponse> CreateBehavior<TResponse>(IDistributedCache cache, DistributedCachingBehaviorOptions options)
     {
         var logger = new Mock<ILogger<DistributedCachingBehavior<CacheablePingRequest, TResponse>>>();
@@ -277,6 +363,13 @@ public class DistributedCachingBehaviorTests
     public sealed class CacheablePingRequest : IRequest<Int32>, IHasCacheKey
     {
         public CacheKey CacheKey { get; set; } = "ping";
+    }
+
+    public sealed class Contact
+    {
+        public Int32 Id { get; set; }
+
+        public String? Name { get; set; }
     }
 
     public sealed record CustomerDetail(Int32 Id, String Email);

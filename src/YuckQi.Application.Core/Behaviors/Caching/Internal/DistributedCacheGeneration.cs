@@ -4,11 +4,15 @@ using YuckQi.Application.Core.Behaviors.Caching.Internal.Abstract;
 
 namespace YuckQi.Application.Core.Behaviors.Caching.Internal;
 
-internal sealed class DistributedCacheGeneration(IDistributedCache cache) : CacheGenerationBase<String>
+internal sealed class DistributedCacheGeneration(IDistributedCache cache, TimeSpan? duration = null) : CacheGenerationBase<String>
 {
-    protected override async ValueTask<String?> CreateTokenAsync(String generationKey, String value, CancellationToken cancellationToken)
+    protected override async ValueTask<String?> CreateTokenAsync(String generationKey, String value, String? parent, CancellationToken cancellationToken)
     {
-        await cache.SetAsync(generationKey, Encoding.UTF8.GetBytes(value), new DistributedCacheEntryOptions(), cancellationToken);
+        var options = new DistributedCacheEntryOptions();
+        if (parent is not null && duration.HasValue)
+            options.SetSlidingExpiration(duration.Value);
+
+        await cache.SetAsync(generationKey, Encoding.UTF8.GetBytes(value), options, cancellationToken);
 
         return value;
     }

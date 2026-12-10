@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Globalization;
 using NUnit.Framework;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.MemDb.Handlers.Read;
@@ -515,6 +516,136 @@ public class FilteringTests
         }
     }
 
+    [Test]
+    public void Search_WithContainsOnCollection_ThrowsArgumentException()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<ArgumentException>(() => Search(new FilterCriteria("Labels", FilterOperation.Contains, "String")));
+            Assert.Throws<ArgumentException>(() => Search(new FilterCriteria("Name", FilterOperation.Contains, new List<String> { "Ann" })));
+        }
+    }
+
+    [TestCase("de-DE")]
+    [TestCase("en-US")]
+    [TestCase("sv-SE")]
+    public void Search_WithContainsOnNumber_IgnoresCulture(String culture)
+    {
+        var previous = CultureInfo.CurrentCulture;
+
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+
+            var byText = Search(new FilterCriteria("Score", FilterOperation.Contains, "1.5"));
+            var byNumber = Search(new FilterCriteria("Score", FilterOperation.Contains, 1.5d));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(Identifiers(byText), Is.EqualTo(new[] { 1 }));
+                Assert.That(Identifiers(byNumber), Is.EqualTo(new[] { 1 }));
+            }
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    [Test]
+    public void Search_WithOutOfRangeValueOnEnumProperty_ThrowsArgumentException()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<ArgumentException>(() => Search(new FilterCriteria("Status", 4294967297L)));
+            Assert.Throws<ArgumentException>(() => Search(new FilterCriteria("Status", 1.5d)));
+        }
+    }
+
+    [Test]
+    public void Search_WithWholeDoubleOnEnumProperty_ReturnsMatches()
+    {
+        var found = Search(new FilterCriteria("Status", 1.0d));
+
+        Assert.That(Identifiers(found), Is.EqualTo(new[] { 1, 3 }));
+    }
+
+    [TestCase(FilterOperation.GreaterThan, new[] { 2, 3 })]
+    [TestCase(FilterOperation.GreaterThanOrEqual, new[] { 2, 3 })]
+    [TestCase(FilterOperation.LessThan, new[] { 1 })]
+    [TestCase(FilterOperation.LessThanOrEqual, new[] { 1 })]
+    public void Search_WithOrderingOnStringProperty_ComparesByOrdinalAndSkipsNull(FilterOperation operation, Int32[] expected)
+    {
+        var found = Search(new FilterCriteria("Name", operation, "Az"));
+
+        Assert.That(Identifiers(found), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void Search_WithOrderingOnStringProperty_IncludesEqualValue()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Identifiers(Search(new FilterCriteria("Name", FilterOperation.GreaterThan, "Bob"))), Is.EqualTo(new[] { 3 }));
+            Assert.That(Identifiers(Search(new FilterCriteria("Name", FilterOperation.GreaterThanOrEqual, "Bob"))), Is.EqualTo(new[] { 2, 3 }));
+            Assert.That(Identifiers(Search(new FilterCriteria("Name", FilterOperation.LessThan, "a"))), Is.EqualTo(new[] { 1, 2, 3 }));
+            Assert.That(Identifiers(Search(new FilterCriteria("Name", FilterOperation.GreaterThan, null))), Is.Empty);
+            Assert.That(Identifiers(Search(new FilterCriteria("Address.City", FilterOperation.LessThan, "C"))), Is.EqualTo(new[] { 2 }));
+        }
+    }
+
+    [Test]
+    public void Search_WithOrderingOnComparableProperties_UsesTheirOrder()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Identifiers(Search(new FilterCriteria("IsPreferred", FilterOperation.GreaterThan, false))), Is.EqualTo(new[] { 1, 3 }));
+            Assert.That(Identifiers(Search(new FilterCriteria("IsPreferred", FilterOperation.GreaterThan, null))), Is.Empty);
+            Assert.That(Identifiers(Search(new FilterCriteria("Level", FilterOperation.GreaterThanOrEqual, new CustomerLevel(2)))), Is.EqualTo(new[] { 2, 3 }));
+            Assert.That(Identifiers(Search(new FilterCriteria("PreviousLevel", FilterOperation.LessThan, new CustomerLevel(2)))), Is.EqualTo(new[] { 1 }));
+        }
+    }
+
+    [Test]
+    public void Search_WithOrderingOnPropertyWithoutOrder_ThrowsArgumentException()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<ArgumentException>(() => Search(new FilterCriteria("Address", FilterOperation.GreaterThan, new CustomerAddress())));
+            Assert.Throws<ArgumentException>(() => Search(new FilterCriteria("Position", FilterOperation.LessThan, new CustomerPosition())));
+            Assert.Throws<ArgumentException>(() => Search(new FilterCriteria("Tag", FilterOperation.LessThan, 1)));
+        }
+    }
+
+    [Test]
+    public void Search_WithEqualityOnPropertiesWithoutOperators_ComparesWithEquals()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Identifiers(Search(new FilterCriteria("Balance", new CustomerBalance(1)))), Is.EqualTo(new[] { 1 }));
+            Assert.That(Identifiers(Search(new FilterCriteria("Balance", FilterOperation.NotEqual, new CustomerBalance(1)))), Is.EqualTo(new[] { 2, 3, 4 }));
+            Assert.That(Identifiers(Search(new FilterCriteria("Balance", null))), Is.EqualTo(new[] { 4 }));
+            Assert.That(Identifiers(Search(new FilterCriteria("Position", new CustomerPosition { X = 2 }))), Is.EqualTo(new[] { 2 }));
+            Assert.That(Identifiers(Search(new FilterCriteria("Position", FilterOperation.NotEqual, new CustomerPosition { X = 2 }))), Is.EqualTo(new[] { 1, 3, 4 }));
+            Assert.That(Identifiers(Search(new FilterCriteria("PreviousPosition", null))), Is.EqualTo(new[] { 4 }));
+            Assert.That(Identifiers(Search(new FilterCriteria("PreviousPosition", new CustomerPosition { X = 3 }))), Is.EqualTo(new[] { 3 }));
+            Assert.That(Identifiers(Search(new FilterCriteria("IsPreferred", true))), Is.EqualTo(new[] { 1, 3 }));
+        }
+    }
+
+    [Test]
+    public void Search_WithEqualityOnIdentifierWithoutOperators_ReturnsMatch()
+    {
+        var entities = new ConcurrentDictionary<CustomerPosition, Place>();
+
+        for (var i = 1; i <= 3; i++)
+            entities[new CustomerPosition { X = i }] = new Place { Identifier = new CustomerPosition { X = i } };
+
+        var found = new SearchHandler<Place, CustomerPosition, Object>(entities).Search([new FilterCriteria("Identifier", new CustomerPosition { X = 2 })], new Page(1, 10), [], new Object());
+
+        Assert.That(found.Items.Select(t => t.Identifier.X), Is.EqualTo(new[] { 2 }));
+    }
+
     private static ConcurrentDictionary<Int32, Customer> CreateCustomers()
     {
         var customers = new[]
@@ -524,6 +655,16 @@ public class FilteringTests
             new Customer { Identifier = 3, Name = "Cy", Age = null, Rank = 3, Score = 3.5m, Status = CustomerStatus.Active, Code = KnownCode, Address = new CustomerAddress { City = "Oslo", Zip = 151 }, Grade = 'C', JoinedAt = new DateTime(2024, 3, 1, 0, 0, 0, DateTimeKind.Utc), Tag = 6, Weight = 0.3f },
             new Customer { Identifier = 4, Name = null, Age = 50, Rank = 4, Score = 0.5m, Status = CustomerStatus.Pending, Address = null, Grade = 'D', JoinedAt = new DateTime(2024, 4, 1, 0, 0, 0, DateTimeKind.Utc), Tag = null, Weight = 0.4f }
         };
+
+        foreach (var customer in customers)
+        {
+            customer.Balance = customer.Identifier == 4 ? null : new CustomerBalance(customer.Identifier);
+            customer.IsPreferred = customer.Identifier % 2 == 1;
+            customer.Level = new CustomerLevel(customer.Identifier == 4 ? 0 : customer.Identifier);
+            customer.Position = new CustomerPosition { X = customer.Identifier };
+            customer.PreviousLevel = customer.Identifier == 4 ? null : customer.Level;
+            customer.PreviousPosition = customer.Identifier == 4 ? null : customer.Position;
+        }
 
         return new ConcurrentDictionary<Int32, Customer>(customers.Select(t => new KeyValuePair<Int32, Customer>(t.Identifier, t)));
     }
@@ -562,13 +703,27 @@ public class FilteringTests
 
         public Int32? Age { get; set; }
 
+        public CustomerBalance? Balance { get; set; }
+
         public Guid Code { get; set; }
 
         public Char Grade { get; set; }
 
+        public Boolean IsPreferred { get; set; }
+
         public DateTime JoinedAt { get; set; }
 
+        public List<String> Labels { get; set; } = [];
+
+        public CustomerLevel Level { get; set; }
+
         public String? Name { get; set; }
+
+        public CustomerPosition Position { get; set; }
+
+        public CustomerLevel? PreviousLevel { get; set; }
+
+        public CustomerPosition? PreviousPosition { get; set; }
 
         public CustomerStatus? PreviousStatus { get; set; }
 
@@ -593,6 +748,56 @@ public class FilteringTests
 
         public Int32 Zip { get; set; }
     }
+
+    public sealed class CustomerBalance(Decimal amount) : IEquatable<CustomerBalance>
+    {
+        private readonly Decimal _amount = amount;
+
+        public Boolean Equals(CustomerBalance? other)
+        {
+            return other is not null && other._amount == _amount;
+        }
+
+        public override Boolean Equals(Object? obj)
+        {
+            return Equals(obj as CustomerBalance);
+        }
+
+        public override Int32 GetHashCode()
+        {
+            return _amount.GetHashCode();
+        }
+    }
+
+    public readonly record struct CustomerLevel(Int32 Value) : IComparable<CustomerLevel>
+    {
+        public Int32 CompareTo(CustomerLevel other)
+        {
+            return Value.CompareTo(other.Value);
+        }
+    }
+
+    public struct CustomerPosition : IEquatable<CustomerPosition>
+    {
+        public Int32 X { get; set; }
+
+        public readonly Boolean Equals(CustomerPosition other)
+        {
+            return X == other.X;
+        }
+
+        public override readonly Boolean Equals(Object? obj)
+        {
+            return obj is CustomerPosition other && Equals(other);
+        }
+
+        public override readonly Int32 GetHashCode()
+        {
+            return X;
+        }
+    }
+
+    public record Place : DomainEntityBase<CustomerPosition>;
 
     public sealed class CountingEnumerable(IEnumerable<Int32> values) : IEnumerable
     {

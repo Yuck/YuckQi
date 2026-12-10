@@ -12,18 +12,20 @@ internal abstract class CacheGenerationBase<TToken> where TToken : class
     public async ValueTask<CacheStorageKey?> GetStorageKeyAsync(String key, CancellationToken cancellationToken)
     {
         if (! CacheKeyFactory.TryParse(key, out var parts))
-            return new CacheStorageKey(GetUnstructuredKey(key), false, null);
+            return new CacheStorageKey(GetUnstructuredKey(key), false, []);
 
-        var generationKey = GetGenerationKey(parts);
-        var existing = await GetTokenAsync(generationKey, cancellationToken);
-        if (existing is not null)
-            return new CacheStorageKey(GetStorageKey(key, GetTokenValue(existing)), false, GetExpirationToken(existing));
-
-        var created = await CreateTokenAsync(generationKey, Guid.NewGuid().ToString("N"), cancellationToken);
-        if (created is null)
+        var (resourceToken, isNewResource) = await GetOrCreateTokenAsync(GetGenerationKey(CacheKeyFactory.Create(parts.Resource)), null, cancellationToken);
+        if (resourceToken is null)
             return null;
 
-        return new CacheStorageKey(GetStorageKey(key, GetTokenValue(created)), true, GetExpirationToken(created));
+        if (parts.Identifier is null || parts.Parameters.Count == 0)
+            return new CacheStorageKey(GetStorageKey(key, resourceToken), isNewResource, [.. GetExpirationTokens(resourceToken)]);
+
+        var (identifierToken, isNewIdentifier) = await GetOrCreateTokenAsync(GetGenerationKey(CacheKeyFactory.Create(parts.Resource, parts.Identifier)), resourceToken, cancellationToken);
+        if (identifierToken is null)
+            return null;
+
+        return new CacheStorageKey(GetStorageKey(key, resourceToken, identifierToken), isNewResource || isNewIdentifier, [.. GetExpirationTokens(resourceToken), .. GetExpirationTokens(identifierToken)]);
     }
 
     public async ValueTask InvalidateAsync(String key, CancellationToken cancellationToken)
@@ -36,24 +38,26 @@ internal abstract class CacheGenerationBase<TToken> where TToken : class
             return;
         }
 
-        var generationKey = GetGenerationKey(parts);
+        var generationKey = GetGenerationKey(CacheKeyFactory.Create(parts.Resource));
         var token = await GetTokenAsync(generationKey, cancellationToken);
-        if (token is not null)
+        if (token is not null && parts.Identifier is null)
         {
-            if (parts.Identifier is null)
-                await RemoveGenerationAsync(generationKey, token, cancellationToken);
-
-            await RemoveAsync(GetStorageKey(key, GetTokenValue(token)), cancellationToken);
+            await RemoveGenerationAsync(generationKey, token, cancellationToken);
+            await RemoveAsync(GetStorageKey(key, token), cancellationToken);
+        }
+        else if (token is not null && parts.Identifier is not null)
+        {
+            await InvalidateIdentifierAsync(key, parts, CacheKeyFactory.Create(parts.Resource, parts.Identifier), token, cancellationToken);
         }
 
         await RemoveAsync(key, cancellationToken);
     }
 
-    protected abstract ValueTask<TToken?> CreateTokenAsync(String generationKey, String value, CancellationToken cancellationToken);
+    protected abstract ValueTask<TToken?> CreateTokenAsync(String generationKey, String value, TToken? parent, CancellationToken cancellationToken);
 
-    protected virtual IChangeToken? GetExpirationToken(TToken token)
+    protected virtual IEnumerable<IChangeToken> GetExpirationTokens(TToken token)
     {
-        return null;
+        return [];
     }
 
     protected abstract ValueTask<TToken?> GetTokenAsync(String generationKey, CancellationToken cancellationToken);
@@ -67,18 +71,41 @@ internal abstract class CacheGenerationBase<TToken> where TToken : class
         return RemoveAsync(generationKey, cancellationToken);
     }
 
-    private static String GetGenerationKey(CacheKeyParts parts)
+    private static String GetGenerationKey(CacheKey key)
     {
-        return $"{GenerationPrefix}{(String) CacheKeyFactory.Create(parts.Resource)}";
+        return $"{GenerationPrefix}{key}";
     }
 
-    private static String GetStorageKey(String key, String token)
+    private async ValueTask<(TToken? Token, Boolean IsNew)> GetOrCreateTokenAsync(String generationKey, TToken? parent, CancellationToken cancellationToken)
     {
-        return $"{key}{CacheKeyFactory.GenerationSeparator}{token}";
+        var existing = await GetTokenAsync(generationKey, cancellationToken);
+        if (existing is not null)
+            return (existing, false);
+
+        var created = await CreateTokenAsync(generationKey, Guid.NewGuid().ToString("N"), parent, cancellationToken);
+
+        return (created, true);
+    }
+
+    private String GetStorageKey(String key, params IEnumerable<TToken> tokens)
+    {
+        return String.Join(CacheKeyFactory.GenerationSeparator, [key, .. tokens.Select(GetTokenValue)]);
     }
 
     private static String GetUnstructuredKey(String key)
     {
         return $"{UnstructuredPrefix}{key}";
+    }
+
+    private async ValueTask InvalidateIdentifierAsync(String key, CacheKeyParts parts, CacheKey identifierKey, TToken resourceToken, CancellationToken cancellationToken)
+    {
+        var generationKey = GetGenerationKey(identifierKey);
+        var token = await GetTokenAsync(generationKey, cancellationToken);
+        if (token is not null)
+            await RemoveGenerationAsync(generationKey, token, cancellationToken);
+        if (token is not null && parts.Parameters.Count > 0)
+            await RemoveAsync(GetStorageKey(key, resourceToken, token), cancellationToken);
+
+        await RemoveAsync(GetStorageKey(identifierKey, resourceToken), cancellationToken);
     }
 }

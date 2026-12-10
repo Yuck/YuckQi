@@ -1,5 +1,6 @@
 using Moq;
 using NUnit.Framework;
+using Raven.Client.Documents.Conventions;
 using Raven.Client.Documents.Session;
 using YuckQi.Data.DocumentDb.RavenDb.Attributes;
 using YuckQi.Data.DocumentDb.RavenDb.Handlers.Read;
@@ -42,8 +43,8 @@ public class CreationHandlerTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(created.Identifier, Is.EqualTo(identifier));
-            Assert.That(entity.Id, Is.EqualTo(identifier.ToString()));
-            session.Verify(t => t.StoreAsync(entity, String.Empty, identifier.ToString(), It.IsAny<CancellationToken>()), Times.Once);
+            Assert.That(entity.Id, Is.EqualTo($"GuidDocuments/{identifier}"));
+            session.Verify(t => t.StoreAsync(entity, String.Empty, $"GuidDocuments/{identifier}", It.IsAny<CancellationToken>()), Times.Once);
         }
     }
 
@@ -60,7 +61,7 @@ public class CreationHandlerTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(documents.Keys, Is.EquivalentTo(new[] { identifier.ToString() }));
+            Assert.That(documents.Keys, Is.EquivalentTo(new[] { $"GuidDocuments/{identifier}" }));
             Assert.That(found?.Identifier, Is.EqualTo(identifier));
         }
     }
@@ -77,7 +78,7 @@ public class CreationHandlerTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(documents.Keys, Is.EquivalentTo(new[] { "42" }));
+            Assert.That(documents.Keys, Is.EquivalentTo(new[] { "Int32Documents/42" }));
             Assert.That(found?.Identifier, Is.EqualTo(42));
         }
     }
@@ -368,6 +369,7 @@ public class CreationHandlerTests
         var session = new Mock<IAsyncDocumentSession>();
 
         advanced.Setup(t => t.ExistsAsync(It.IsAny<String>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        advanced.Setup(t => t.DocumentStore.Conventions).Returns(new DocumentConventions());
         session.Setup(t => t.Advanced).Returns(advanced.Object);
         session.Setup(t => t.StoreAsync(It.IsAny<Object>(), It.IsAny<String>(), It.IsAny<String>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 

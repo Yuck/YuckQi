@@ -1,5 +1,6 @@
 using System.Data;
 using System.Reflection;
+using System.Text;
 using YuckQi.Data.Filtering;
 using YuckQi.Data.Sorting;
 using YuckQi.Data.Sql.Dapper.Abstract.Interfaces;
@@ -11,13 +12,42 @@ using YuckQi.Domain.ValueObjects.Extensions;
 
 namespace YuckQi.Data.Sql.Dapper.PostgreSql;
 
-public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Preserve) : ISqlGenerator
+public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Preserve) : ISqlGenerator<TRecord>
 {
-    private readonly RecordSchema<TRecord> _schema = RecordSchema<TRecord>.Default;
+    private const Int32 MaximumNameBytes = 63;
 
-    public IReadOnlyDictionary<Type, DbType> DbTypeMap => DbTypes.Default;
+    private static readonly DbTypeMap DefaultDbTypeMap = new(new Dictionary<Type, DbType>
+    {
+        { typeof(Boolean), DbType.Boolean },
+        { typeof(Byte), DbType.Byte },
+        { typeof(Byte[]), DbType.Binary },
+        { typeof(DateOnly), DbType.Date },
+        { typeof(DateTimeOffset), DbType.DateTimeOffset },
+        { typeof(Decimal), DbType.Decimal },
+        { typeof(Double), DbType.Double },
+        { typeof(Guid), DbType.Guid },
+        { typeof(Int16), DbType.Int16 },
+        { typeof(Int32), DbType.Int32 },
+        { typeof(Int64), DbType.Int64 },
+        { typeof(SByte), DbType.Int16 },
+        { typeof(Single), DbType.Single },
+        { typeof(String), DbType.AnsiString },
+        { typeof(TimeOnly), DbType.Time },
+        { typeof(UInt16), DbType.Int32 },
+        { typeof(UInt32), DbType.Int64 },
+        { typeof(UInt64), DbType.Int64 }
+    }) { ConvertsOffsetsToUtc = true };
+
+    private static readonly FilterParameterNames ParameterNames = new();
+    private readonly RecordSchema<TRecord> _schema = GetSchema();
+
+    public AffectedRowsRetrieval AffectedRowsRetrieval => AffectedRowsRetrieval.CommandResult;
+
+    public DbTypeMap DbTypeMap => DefaultDbTypeMap;
 
     public GeneratedKeyRetrieval GeneratedKeyRetrieval => GeneratedKeyRetrieval.Scalar;
+
+    public Int32? ParameterLimit => null;
 
     public ParameterNaming ParameterNaming => ParameterNaming.PropertyName;
 
@@ -163,10 +193,13 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
             return BuildInSql(column, criteria.GetInValues(), index);
 
         var comparison = BuildComparison(criteria.Value, criteria.Operation);
-        var parameter = criteria.Value is not null ? BuildParameterSql(FilterParameterNames.ForCriterion(index)) : "null";
+        var parameter = criteria.Value is not null ? BuildParameterSql(ParameterNames.ForCriterion(index)) : "null";
 
         if (criteria.Operation == FilterOperation.Contains)
-            return $"({column} {comparison} {parameter} escape '\\')";
+            return $"(cast({column} as text) {comparison} {parameter} escape '\\')";
+
+        if (criteria is { Operation: FilterOperation.NotEqual, Value: not null } && ! _schema.IsRequired(_schema.GetProperty(criteria.FieldName)))
+            return $"({column} {comparison} {parameter} or {column} is null)";
 
         return $"({column} {comparison} {parameter})";
     }
@@ -178,7 +211,7 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
 
     private static String BuildInSql(String column, IReadOnlyList<Object?> values, Int32 index)
     {
-        var parameters = values.Select((value, i) => value is not null ? BuildParameterSql(FilterParameterNames.ForElement(index, i)) : null).OfType<String>().ToArray();
+        var parameters = values.Select((value, i) => value is not null ? BuildParameterSql(ParameterNames.ForElement(index, i)) : null).OfType<String>().ToArray();
         var set = parameters.Length != 0 ? String.Join(",", parameters) : "null";
 
         if (parameters.Length == values.Count)
@@ -201,22 +234,32 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
         return $"where {filter}";
     }
 
-    private String BuildOrderSql(IEnumerable<SortCriteria> sort)
+    private String BuildOrderSql(IReadOnlyCollection<SortCriteria> sort)
     {
-        var sorting = String.Join(", ", sort.Select(t => $"{BuildColumnSql(t.Expression)}{(t.Order == SortOrder.Descending ? " desc" : String.Empty)}"));
-        if (! String.IsNullOrWhiteSpace(sorting))
-            return $"order by {sorting}";
+        var sorted = sort.Select(t => _schema.GetProperty(t.Expression)).ToHashSet();
+        var keys = _schema.KeyProperties.Where(t => ! sorted.Contains(t)).Select(BuildColumnSql);
+        var columns = String.Join(", ", sort.Select(BuildSortSql).Concat(keys));
+        if (String.IsNullOrWhiteSpace(columns))
+            return String.Empty;
 
-        var keys = String.Join(", ", _schema.KeyProperties.Select(t => QuoteIdentifier(_schema.GetColumnName(t))));
-        if (! String.IsNullOrWhiteSpace(keys))
-            return $"order by {keys}";
-
-        return String.Empty;
+        return $"order by {columns}";
     }
 
     private static String BuildParameterSql(String name)
     {
         return $"@{name}";
+    }
+
+    private String BuildSortSql(SortCriteria criteria)
+    {
+        var property = _schema.GetProperty(criteria.Expression);
+        var column = BuildColumnSql(property);
+        var isNullable = _schema.IsNullable(property);
+
+        if (criteria.Order == SortOrder.Descending)
+            return isNullable ? $"{column} desc nulls last" : $"{column} desc";
+
+        return isNullable ? $"{column} nulls first" : column;
     }
 
     private String BuildTableSql()
@@ -243,6 +286,16 @@ public class SqlGenerator<TRecord>(IdentifierCasing casing = IdentifierCasing.Pr
     private static String FoldToLower(String identifier)
     {
         return String.Concat(identifier.Select(t => Char.IsAsciiLetterUpper(t) ? Char.ToLowerInvariant(t) : t));
+    }
+
+    private static RecordSchema<TRecord> GetSchema()
+    {
+        var schema = RecordSchema<TRecord>.Default;
+        var property = schema.SelectableProperties.FirstOrDefault(t => Encoding.UTF8.GetByteCount(t.Name) > MaximumNameBytes);
+        if (property is not null)
+            throw new InvalidOperationException($"The name of {typeof(TRecord).Name}.{property.Name} is longer than the {MaximumNameBytes} bytes PostgreSQL keeps of a column name, so its value cannot be read back.");
+
+        return schema;
     }
 
     private static String Quote(String identifier)

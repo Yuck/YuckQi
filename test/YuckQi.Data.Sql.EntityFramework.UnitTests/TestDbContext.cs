@@ -12,15 +12,23 @@ internal class TestDbContext(DbContextOptions<TestDbContext> options) : DbContex
 
     public DbSet<LedgerRecord> Ledgers => Set<LedgerRecord>();
 
+    public DbSet<LineRecord> Lines => Set<LineRecord>();
+
     public DbSet<ManualKeyRecord> ManualKey => Set<ManualKeyRecord>();
+
+    public DbSet<MemberRecord> Members => Set<MemberRecord>();
 
     public DbSet<PersonRecord> People => Set<PersonRecord>();
 
     public DbSet<ShipmentRecord> Shipments => Set<ShipmentRecord>();
 
+    public DbSet<StateRecord> States => Set<StateRecord>();
+
     public DbSet<SurLaTableRecord> SurLaTable => Set<SurLaTableRecord>();
 
     public DbSet<TagRecord> Tags => Set<TagRecord>();
+
+    public DbSet<TeamRecord> Teams => Set<TeamRecord>();
 
     public DbSet<TicketRecord> Tickets => Set<TicketRecord>();
 
@@ -44,11 +52,17 @@ internal class TestDbContext(DbContextOptions<TestDbContext> options) : DbContex
             t.Property(u => u.Id).HasValueGenerator<TemporaryKeyGenerator>();
             t.Ignore(u => u.Identifier);
         });
+        modelBuilder.Entity<LineRecord>(t => t.HasKey(u => new { u.OrderId, u.Number }));
         modelBuilder.Entity<ManualKeyRecord>(t =>
         {
             t.HasKey(u => u.Id);
             t.Property(u => u.Id).ValueGeneratedNever();
             t.Ignore(u => u.Identifier);
+        });
+        modelBuilder.Entity<MemberRecord>(t =>
+        {
+            t.HasKey(u => u.Id);
+            t.Property(u => u.Id).ValueGeneratedNever();
         });
         modelBuilder.Entity<PersonRecord>(t =>
         {
@@ -63,12 +77,25 @@ internal class TestDbContext(DbContextOptions<TestDbContext> options) : DbContex
             t.Property(u => u.ReportedState).HasConversion<String>();
             t.Ignore(u => u.Identifier);
         });
+        modelBuilder.Entity<StateRecord>(t => t.HasKey(u => u.Id));
         modelBuilder.Entity<SurLaTableRecord>(t =>
         {
             t.HasKey(u => u.Id);
             t.Property(u => u.Name).IsRequired();
         });
+        modelBuilder.Entity<SurLaTableViewRecord>(t =>
+        {
+            t.HasNoKey();
+            t.Ignore(u => u.Identifier);
+            t.ToInMemoryQuery(() => SurLaTable.Select(u => new SurLaTableViewRecord { Id = u.Id, Name = u.Name }));
+        });
         modelBuilder.Entity<TagRecord>(t => t.HasKey(u => u.Id));
+        modelBuilder.Entity<TeamRecord>(t =>
+        {
+            t.HasKey(u => u.Id);
+            t.Property(u => u.Id).ValueGeneratedNever();
+            t.HasMany(u => u.Members).WithOne(u => u.Team).HasForeignKey(u => u.TeamId);
+        });
         modelBuilder.Entity<TicketRecord>(t =>
         {
             t.HasKey(u => u.Id);

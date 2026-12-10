@@ -11,13 +11,43 @@ using YuckQi.Domain.ValueObjects.Extensions;
 
 namespace YuckQi.Data.Sql.Dapper.SqlServer;
 
-public class SqlGenerator<TRecord> : ISqlGenerator
+public class SqlGenerator<TRecord> : ISqlGenerator<TRecord>
 {
+    private const String SelectAffectedRows = "select @@rowcount;";
+
+    private static readonly DbTypeMap DefaultDbTypeMap = new(new Dictionary<Type, DbType>
+    {
+        { typeof(Boolean), DbType.Boolean },
+        { typeof(Byte), DbType.Byte },
+        { typeof(Byte[]), DbType.Binary },
+        { typeof(DateOnly), DbType.Date },
+        { typeof(DateTime), DbType.DateTime2 },
+        { typeof(DateTimeOffset), DbType.DateTimeOffset },
+        { typeof(Decimal), DbType.Decimal },
+        { typeof(Double), DbType.Double },
+        { typeof(Guid), DbType.Guid },
+        { typeof(Int16), DbType.Int16 },
+        { typeof(Int32), DbType.Int32 },
+        { typeof(Int64), DbType.Int64 },
+        { typeof(SByte), DbType.Int16 },
+        { typeof(Single), DbType.Single },
+        { typeof(String), DbType.String },
+        { typeof(TimeOnly), DbType.Time },
+        { typeof(UInt16), DbType.Int32 },
+        { typeof(UInt32), DbType.Int64 },
+        { typeof(UInt64), DbType.Decimal }
+    });
+
+    private static readonly FilterParameterNames ParameterNames = new();
     private readonly RecordSchema<TRecord> _schema = RecordSchema<TRecord>.Default;
 
-    public IReadOnlyDictionary<Type, DbType> DbTypeMap => DbTypes.Default;
+    public AffectedRowsRetrieval AffectedRowsRetrieval => AffectedRowsRetrieval.Scalar;
+
+    public DbTypeMap DbTypeMap => DefaultDbTypeMap;
 
     public GeneratedKeyRetrieval GeneratedKeyRetrieval => GeneratedKeyRetrieval.Scalar;
+
+    public Int32? ParameterLimit => 2098;
 
     public ParameterNaming ParameterNaming => ParameterNaming.PropertyName;
 
@@ -35,7 +65,7 @@ public class SqlGenerator<TRecord> : ISqlGenerator
     {
         var delete = $"delete {BuildFromSql()}";
         var where = BuildKeyWhereSql();
-        var sql = $"{CombineSql(delete, where)};";
+        var sql = CombineSql($"{CombineSql(delete, where)};", SelectAffectedRows);
 
         return sql;
     }
@@ -78,7 +108,7 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         var insert = $"insert into {BuildTableSql()} ({columns})";
         var values = $"values ({parameters})";
         if (key is null)
-            return $"{CombineSql(insert, values)};";
+            return CombineSql(insert, $"{values};", SelectAffectedRows);
 
         var column = BuildColumnSql(key);
         var variable = BuildParameterSql(BuildGeneratedKeyVariableName(properties));
@@ -116,7 +146,7 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         var update = $"update {BuildTableSql()}";
         var set = $"set {assignments}";
         var where = BuildKeyWhereSql();
-        var sql = $"{CombineSql(update, set, where)};";
+        var sql = CombineSql($"{CombineSql(update, set, where)};", SelectAffectedRows);
 
         return sql;
     }
@@ -160,21 +190,27 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         };
     }
 
-    private String BuildFilterSql(FilterCriteria criteria, Int32 index)
+    private String BuildFilterSql(FilterCriteria criteria, Int32 index, Boolean exceedsLimit)
     {
         var column = BuildColumnSql(criteria.FieldName);
 
         if (criteria is { Operation: FilterOperation.Contains, Value: null })
             throw new ArgumentException($"{nameof(criteria.Value)} is required for {nameof(FilterOperation.Contains)}.");
 
+        if (exceedsLimit && criteria.HasJsonInValues())
+            return BuildInJsonSql(column, criteria.GetInValues(), index);
+
         if (criteria.Operation == FilterOperation.In)
             return BuildInSql(column, criteria.GetInValues(), index);
 
         var comparison = BuildComparison(criteria.Value, criteria.Operation);
-        var parameter = criteria.Value is not null ? BuildParameterSql(FilterParameterNames.ForCriterion(index)) : "null";
+        var parameter = criteria.Value is not null ? BuildParameterSql(ParameterNames.ForCriterion(index)) : "null";
 
         if (criteria.Operation == FilterOperation.Contains)
             return $"(lower(cast({column} as nvarchar(max))) {comparison} lower(replace({parameter}, '[', '\\[')) escape '\\')";
+
+        if (criteria is { Operation: FilterOperation.NotEqual, Value: not null } && ! _schema.IsRequired(_schema.GetProperty(criteria.FieldName)))
+            return $"({column} {comparison} {parameter} or {column} is null)";
 
         return $"({column} {comparison} {parameter})";
     }
@@ -195,9 +231,25 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         return name;
     }
 
+    private static String BuildInJsonSql(String column, IReadOnlyList<Object?> values, Int32 index)
+    {
+        var type = values.First(t => t is not null) switch
+        {
+            Guid => "uniqueidentifier",
+            String => "nvarchar(max)",
+            _ => "bigint"
+        };
+        var set = $"select [value] from openjson({BuildParameterSql(ParameterNames.ForCriterion(index))}) with ([value] {type} '$')";
+
+        if (values.Contains(null))
+            return $"({column} in ({set}) or {column} is null)";
+
+        return $"({column} in ({set}))";
+    }
+
     private static String BuildInSql(String column, IReadOnlyList<Object?> values, Int32 index)
     {
-        var parameters = values.Select((value, i) => value is not null ? BuildParameterSql(FilterParameterNames.ForElement(index, i)) : null).OfType<String>().ToArray();
+        var parameters = values.Select((value, i) => value is not null ? BuildParameterSql(ParameterNames.ForElement(index, i)) : null).OfType<String>().ToArray();
         var set = parameters.Length != 0 ? String.Join(",", parameters) : "null";
 
         if (parameters.Length == values.Count)
@@ -220,22 +272,27 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         return $"where {filter}";
     }
 
-    private String BuildOrderSql(IEnumerable<SortCriteria> sort)
+    private String BuildOrderSql(IReadOnlyCollection<SortCriteria> sort)
     {
-        var sorting = String.Join(", ", sort.Select(t => $"{BuildColumnSql(t.Expression)}{(t.Order == SortOrder.Descending ? " desc" : String.Empty)}"));
-        if (! String.IsNullOrWhiteSpace(sorting))
-            return $"order by {sorting}";
+        var sorted = sort.Select(t => _schema.GetProperty(t.Expression)).ToHashSet();
+        var keys = _schema.KeyProperties.Where(t => ! sorted.Contains(t)).Select(BuildColumnSql);
+        var columns = String.Join(", ", sort.Select(BuildSortSql).Concat(keys));
+        if (String.IsNullOrWhiteSpace(columns))
+            return "order by (select null)";
 
-        var keys = String.Join(", ", _schema.KeyProperties.Select(t => QuoteIdentifier(_schema.GetColumnName(t))));
-        if (! String.IsNullOrWhiteSpace(keys))
-            return $"order by {keys}";
-
-        return "order by (select null)";
+        return $"order by {columns}";
     }
 
     private static String BuildParameterSql(String name)
     {
         return $"@{name}";
+    }
+
+    private String BuildSortSql(SortCriteria criteria)
+    {
+        var column = BuildColumnSql(criteria.Expression);
+
+        return criteria.Order == SortOrder.Descending ? $"{column} desc" : column;
     }
 
     private String BuildTableSql()
@@ -246,9 +303,10 @@ public class SqlGenerator<TRecord> : ISqlGenerator
         return schema is null ? table : $"{QuoteIdentifier(schema)}.{table}";
     }
 
-    private String BuildWhereSql(IEnumerable<FilterCriteria>? parameters)
+    private String BuildWhereSql(IReadOnlyCollection<FilterCriteria>? parameters)
     {
-        var filter = String.Join(" and ", parameters?.Select(BuildFilterSql) ?? []);
+        var exceedsLimit = parameters.ExceedsParameterLimit(ParameterLimit);
+        var filter = String.Join(" and ", parameters?.Select((t, i) => BuildFilterSql(t, i, exceedsLimit)) ?? []);
         var where = $"{(String.IsNullOrWhiteSpace(filter) ? String.Empty : $"where {filter}")}";
 
         return where;

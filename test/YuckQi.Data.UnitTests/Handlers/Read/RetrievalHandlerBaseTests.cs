@@ -162,6 +162,24 @@ public class RetrievalHandlerBaseTests
         Assert.That(handler.RequestedParameters, Is.Null);
     }
 
+    [TestCase("", FilterOperation.Equal, 7)]
+    [TestCase(" ", FilterOperation.Equal, 7)]
+    [TestCase("TenantId", (FilterOperation) 99, 7)]
+    [TestCase("TenantId", FilterOperation.Contains, null)]
+    [TestCase("TenantId", FilterOperation.In, null)]
+    public void Get_ByFilterCriteria_WithMalformedFilter_Throws(String fieldName, FilterOperation operation, Object? value)
+    {
+        var handler = new StubRetrievalHandler();
+        var parameters = new[] { new FilterCriteria(fieldName, operation, value) };
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.Throws<ArgumentException>(() => handler.Get(parameters, new Object()));
+            Assert.Throws<ArgumentException>(() => handler.GetList(parameters, new Object()));
+            Assert.That(handler.RequestedParameters, Is.Null);
+        }
+    }
+
     public record SurLaTable : DomainEntityBase<Int32>;
 
     private class StubRetrievalHandler : RetrievalHandlerBase<SurLaTable, Int32, Object>

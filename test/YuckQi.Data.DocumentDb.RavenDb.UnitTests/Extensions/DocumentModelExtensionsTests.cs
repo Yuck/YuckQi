@@ -87,6 +87,22 @@ public class DocumentModelExtensionsTests
     }
 
     [Test]
+    public void IdentifierMethods_WithFindIdentityPropertyConvention_UseFoundProperty()
+    {
+        var conventions = new DocumentConventions { FindIdentityProperty = t => t.Name == nameof(KeyedDocument.Key) };
+        var document = new KeyedDocument { Id = "other" };
+
+        document.SetDocumentId(42, conventions);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(document.Key, Is.EqualTo("KeyedDocuments/42"));
+            Assert.That(document.Id, Is.EqualTo("other"));
+            Assert.That(document.GetIdentifier<KeyedDocument, Int32>(conventions), Is.EqualTo(42));
+        }
+    }
+
+    [Test]
     public void SetDocumentId_WithGuidIdentifier_SetsStringDocumentId()
     {
         var identifier = Guid.NewGuid();
@@ -94,7 +110,7 @@ public class DocumentModelExtensionsTests
 
         document.SetDocumentId(identifier);
 
-        Assert.That(document.Id, Is.EqualTo(identifier.ToString("D")));
+        Assert.That(document.Id, Is.EqualTo($"documents/{identifier:D}"));
     }
 
     [Test]
@@ -166,7 +182,7 @@ public class DocumentModelExtensionsTests
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
 
-            Assert.That(1.5m.ToDocumentId(), Is.EqualTo("1.5"));
+            Assert.That(1.5m.ToDocumentId(typeof(Document)), Is.EqualTo("documents/1.5"));
         }
         finally
         {
@@ -178,9 +194,13 @@ public class DocumentModelExtensionsTests
     public void ToDocumentId_ThenGetIdentifier_RoundTripsGuid()
     {
         var identifier = Guid.NewGuid();
-        var document = new Document { Id = identifier.ToDocumentId() };
+        var document = new Document { Id = identifier.ToDocumentId(typeof(Document)) };
 
-        Assert.That(document.GetIdentifier<Document, Guid>(), Is.EqualTo(identifier));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(document.Id, Is.EqualTo($"documents/{identifier}"));
+            Assert.That(document.GetIdentifier<Document, Guid>(), Is.EqualTo(identifier));
+        }
     }
 
     [Test]
@@ -243,4 +263,93 @@ public class DocumentModelExtensionsTests
     {
         public Guid Id { get; set; }
     }
+
+    public class KeyedDocument
+    {
+        public String? Id { get; set; }
+
+        public String? Key { get; set; }
+    }
+
+    [Test]
+    public void ToDocumentId_WithWrappedIdentifier_UsesWrappedValue()
+    {
+        var value = Guid.NewGuid();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(new BookKey(value).ToDocumentId(typeof(BookDocument)), Is.EqualTo($"BookDocuments/{value}"));
+            Assert.That(new ShelfKey(Shelf.Upper).ToDocumentId(typeof(BookDocument)), Is.EqualTo("BookDocuments/Upper"));
+            Assert.That(new BookDocument { Id = $"BookDocuments/{value}" }.GetIdentifier<BookDocument, BookKey>(), Is.EqualTo(new BookKey(value)));
+            Assert.That(new BookDocument { Id = value.ToString() }.GetIdentifier<BookDocument, BookKey>(), Is.EqualTo(new BookKey(value)));
+            Assert.That(new BookDocument { Id = "Upper" }.GetIdentifier<BookDocument, ShelfKey>(), Is.EqualTo(new ShelfKey(Shelf.Upper)));
+        }
+    }
+
+    [Test]
+    public void ToDocumentId_WithIdentifierThatHasNoStringForm_ThrowsInvalidOperationException()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(() => new PairKey(1, 2).ToDocumentId(typeof(BookDocument)));
+
+        Assert.That(exception?.Message, Does.Contain(nameof(PairKey)));
+    }
+
+    [Test]
+    public void GetIdentifier_WithWrappedIdentifierAndInvalidId_ThrowsInvalidOperationException()
+    {
+        Assert.Throws<InvalidOperationException>(() => new BookDocument { Id = "books/1-A" }.GetIdentifier<BookDocument, BookKey>());
+    }
+
+    [Test]
+    public void ToDocumentId_WithNonStringIdentifiers_KeepsCollectionsApart()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(5.ToDocumentId(typeof(Document)), Is.Not.EqualTo(5.ToDocumentId(typeof(BookDocument))));
+            Assert.That(5.ToDocumentId(typeof(CollectionDocument)), Is.EqualTo("widgets/5"));
+            Assert.That(new DocumentConventions().GetCollectionName(typeof(CollectionDocument)), Is.Not.EqualTo("Widgets"));
+        }
+    }
+
+    [Test]
+    public void ToDocumentId_WithTextIdentifiers_UsesTextAsGiven()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That("customers/1-A".ToDocumentId(typeof(Document)), Is.EqualTo("customers/1-A"));
+            Assert.That(new NameKey("orders/7").ToDocumentId(typeof(Document)), Is.EqualTo("orders/7"));
+            Assert.That(new Document { Id = "orders/7" }.GetIdentifier<Document, NameKey>(), Is.EqualTo(new NameKey("orders/7")));
+        }
+    }
+
+    [Test]
+    public void ToDocumentId_WithStoreConventions_UsesTheirPrefix()
+    {
+        var conventions = new DocumentConventions { FindCollectionName = _ => "Customers", TransformTypeCollectionNameToDocumentIdPrefix = t => t.ToUpperInvariant() };
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(5.ToDocumentId(typeof(Document), conventions), Is.EqualTo("CUSTOMERS/5"));
+            Assert.That(new Document { Id = "customers/5" }.GetIdentifier<Document, Int32>(conventions), Is.EqualTo(5));
+        }
+    }
+
+    public enum Shelf
+    {
+        Lower,
+        Upper
+    }
+
+    public class BookDocument
+    {
+        public String? Id { get; set; }
+    }
+
+    public readonly record struct BookKey(Guid Value);
+
+    public readonly record struct NameKey(String Value);
+
+    public readonly record struct PairKey(Int32 First, Int32 Second);
+
+    public readonly record struct ShelfKey(Shelf Value);
 }
