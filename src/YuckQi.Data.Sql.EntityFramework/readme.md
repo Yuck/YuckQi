@@ -12,6 +12,14 @@ An implementation of [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) f
 - **`SearchHandler`** &ndash; paginated search with filtering and sorting via LINQ. A search orders by its sort criteria and then by the entity's primary key, so pages don't repeat or skip rows; keyless entity types page in an undefined order
 - **Filtering** &ndash; the handlers build `Expression<Func<T, Boolean>>` predicates from `FilterCriteria` for their `IQueryable` queries; `FilterOperation.Contains` maps to `String.Contains` (case sensitivity follows the EF provider/collation); a value that is not a `String` is formatted in the invariant culture. See [Filtering](#filtering).
 
+## Extending the unit of work
+
+Both `SaveChanges` methods on `UnitOfWork<TContext>` are `virtual`. Override them to add work after a save, such as clearing a cache. Neither method calls the other, so override both; the [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) readme has an example.
+
+- When the save throws, the code after the `base` call does not run.
+- When you began a transaction with `Database.BeginTransaction()`, `SaveChanges` does not commit it, so the code after the `base` call runs before your commit.
+- Calling `SaveChanges` on the `DbContext` itself skips the override. Use an EF Core `SaveChangesInterceptor` for work that must follow every save.
+
 ## Filtering
 
 - Filter values are sent to the database as parameters, the way EF treats variables captured in a LINQ query, so queries that differ only in their values share one compiled query and one database plan. A `null` value is compared with `IS NULL`.
@@ -50,6 +58,10 @@ When the key read back after `Add` is unset (`null`, or `0` / `Guid.Empty` for v
 Concurrency tokens are honoured. The token value on the revised or deleted entity is taken as the value the caller read: it becomes the original value in the `WHERE` clause, whether or not the record was read in the same context, so a store-generated token such as `rowversion` detects changes made since the caller's read. Conflicts surface as `DbUpdateConcurrencyException` from `SaveChanges`. Because the entity's token is the expected value, an application-managed token must not be changed on the entity before `Revise`; set its new value in the database or in a `SavingChanges` handler instead. Shadow-property tokens cannot be read from the entity: they are checked against the value read in the same context, and not checked at all when `Find` loads the record.
 
 Revising a batch with `Revise(IEnumerable<TDomainEntity>, ...)` loads the untracked records with one query per 1,000 entities when the record has a single-column key, instead of one `Find` per entity.
+
+Upgrading to 10.6.1:
+
+- Both `SaveChanges` methods on `UnitOfWork<TContext>` are `virtual`, so a derived class can add work after a save. See [Extending the unit of work](#extending-the-unit-of-work).
 
 Upgrading to 10.6.0:
 

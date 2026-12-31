@@ -67,6 +67,18 @@ catch (MongoException exception) when (exception.HasErrorLabel("TransientTransac
 
 An exception with the `UnknownTransactionCommitResult` label comes from the commit, which may have succeeded. Call `SaveChanges` again to retry it: the server commits a transaction only once. Don't read `Scope` or call a handler in between.
 
+## Extending the unit of work
+
+Both `SaveChanges` methods on `UnitOfWork` are `virtual`. Override them to add work after a commit, such as clearing a cache. Neither method calls the other, so override both; the [YuckQi.Data](https://www.nuget.org/packages/YuckQi.Data) readme has an example.
+
+- When the commit throws, the code after the `base` call does not run. It runs once a retried `SaveChanges` succeeds.
+- When there is nothing to commit, because `Scope` was never read or the session has no transaction, the code after the `base` call still runs.
+- An exception thrown after the `base` call reaches the caller, but the commit is not undone. Calling `SaveChanges` again then commits nothing and only repeats the added work.
+
+Upgrading to 10.6.1:
+
+- Both `SaveChanges` methods on `UnitOfWork` are `virtual`, so a derived class can add work after a commit. See [Extending the unit of work](#extending-the-unit-of-work).
+
 Upgrading to 10.6.0:
 
 - Filters and sorts on a name that isn't a field of the document type throw `ArgumentException`. They used to match nothing, or sort by nothing. See [Filtering](#filtering).

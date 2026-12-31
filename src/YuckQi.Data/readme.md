@@ -29,6 +29,33 @@ All data operations follow a **Template Method** pattern where public methods ca
 - **Unit of Work** &ndash; `IUnitOfWork<TScope>` abstraction; `UnitOfWork<TScope, TDbConnection>` SQL implementation backed by `IDbTransaction` for transactional SQL workflows; provider packages document their own unit of work and transaction behavior. The SQL unit of work opens the connection and begins a transaction the first time `Scope` is read; `SaveChanges` commits that transaction (and does nothing if `Scope` was never read), and the next read of `Scope` begins a new one. `Dispose` rolls back only a transaction that was begun and not saved, and always closes and disposes the connection. When rolling back or disposing the transaction throws `DbException` or `InvalidOperationException`, as providers do after a deadlock or a dropped connection, `Dispose` ignores it so it cannot hide the exception that ended the `using` block; any other exception is thrown after the connection is closed. If `Commit` throws in `SaveChanges`, a failure to dispose the transaction is ignored the same way, so the commit exception is the one thrown. The unit of work is also `IAsyncDisposable`: `SaveChanges(cancellationToken)` and `DisposeAsync` use the asynchronous members of `DbTransaction` and `DbConnection`. `Scope` is a property, so it opens the connection and begins the transaction synchronously; call `OpenAsync` on the connection before reading `Scope` to open it without blocking. `Scope`, `SaveChanges`, `Dispose` and `DisposeAsync` are safe to call from several threads, but the connection and transaction they hand out are not thread-safe: run commands on one unit of work from one thread at a time
 - **Exceptions** &ndash; `CreationException`, `RevisionException`, `PhysicalDeletionException`, and `RecordMappingException` for a mapper that returns `null` for an entity being written
 
+### Extending the SQL Unit of Work
+
+Both `SaveChanges` methods on `UnitOfWork<TScope, TDbConnection>` are `virtual`. Override them to add work after a commit, such as clearing a cache of the rows that were just written. Neither method calls the other, so override both:
+
+```csharp
+public class CacheClearingUnitOfWork(DbConnection connection, IMemoryCache cache) : UnitOfWork<DbTransaction, DbConnection>(connection)
+{
+    public override void SaveChanges()
+    {
+        base.SaveChanges();
+
+        cache.Remove("customers");
+    }
+
+    public override async Task SaveChanges(CancellationToken cancellationToken)
+    {
+        await base.SaveChanges(cancellationToken);
+
+        cache.Remove("customers");
+    }
+}
+```
+
+When the commit throws, the code after the `base` call does not run. When `Scope` was never read, the `base` call commits nothing and returns, so the code after it still runs. An exception thrown after the `base` call reaches the caller, but the commit is not undone.
+
+The Entity Framework and MongoDB units of work can be extended the same way; their readmes describe the differences. The `SaveChanges` methods in the DynamoDB, MemDb and RavenDB packages are not `virtual`, because one overload calls the other there and overriding both would run the added work twice.
+
 ### Filter Parameters
 
 The `Object parameters` overloads of `Get`, `GetList` and `Search` accept a `FilterCriteria`, a collection of `FilterCriteria`, a dictionary of field names to values, or an object whose public readable properties name the fields to filter on (indexers are skipped). Every property becomes a filter, including the ones that are `null`: `new CustomerFilter { Name = "x" }` with an unset `City` finds the customers whose `City` is null, not those in any city. For optional filters, build a list of `FilterCriteria` and add only the ones that are set. Every filter in a collection must specify a `FilterOperation`; `FilterOperation.Unknown` (the default value) is rejected with an `ArgumentException`.
@@ -49,6 +76,10 @@ public class CustomerSearchHandler(ISqlGenerator<Customer> sqlGenerator) : Searc
 `Get` with filter parameters returns the one matching entity, or `null` when none match. Every built-in provider throws `InvalidOperationException` when more than one entity matches; use `GetList` when several can match.
 
 Expression predicates support `&&`, comparisons between a member and a value, a `Boolean` member or its negation (`t => t.IsActive && ! t.IsDeleted`), `String.Contains`, and `Contains` on a collection: `t => ids.Contains(t.Identifier)` becomes an `In` filter. The collection must not depend on the lambda parameter. A set with its own comparer, such as a case-insensitive `HashSet<String>`, throws `NotSupportedException`, because the database compares in its own way.
+
+Upgrading to 10.6.1:
+
+- Both `SaveChanges` methods on the SQL `UnitOfWork<TScope, TDbConnection>` are `virtual`, so a derived class can add work after a commit. Override both; neither calls the other.
 
 Upgrading to 10.6.0:
 

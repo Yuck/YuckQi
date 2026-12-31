@@ -85,7 +85,7 @@ public class UnitOfWork<TScope, TDbConnection> : IUnitOfWork<TScope>, IAsyncDisp
         }
     }
 
-    public void SaveChanges()
+    public virtual void SaveChanges()
     {
         _semaphore.Wait();
 
@@ -114,7 +114,7 @@ public class UnitOfWork<TScope, TDbConnection> : IUnitOfWork<TScope>, IAsyncDisp
         }
     }
 
-    public async Task SaveChanges(CancellationToken cancellationToken)
+    public virtual async Task SaveChanges(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
