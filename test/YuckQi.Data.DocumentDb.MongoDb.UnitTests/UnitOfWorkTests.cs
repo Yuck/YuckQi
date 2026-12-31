@@ -1,6 +1,7 @@
 using MongoDB.Driver;
 using Moq;
 using NUnit.Framework;
+using YuckQi.Data.Abstract.Interfaces;
 
 namespace YuckQi.Data.DocumentDb.MongoDb.UnitTests;
 
@@ -472,6 +473,94 @@ public class UnitOfWorkTests
 
         session.Verify(t => t.CommitTransactionAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
         session.Verify(t => t.Dispose(), Times.Once);
+    }
+
+    [Test]
+    public void SaveChanges_WhenOverridden_RunsAddedBehaviorAfterCommit()
+    {
+        var calls = new List<String>();
+        var session = new Mock<IClientSessionHandle>();
+        var client = new Mock<IMongoClient>();
+
+        session.Setup(t => t.IsInTransaction).Returns(true);
+        session.Setup(t => t.CommitTransaction(It.IsAny<CancellationToken>())).Callback(() => calls.Add("Commit"));
+        session.Setup(t => t.Dispose()).Callback(() => calls.Add("Dispose"));
+        client.Setup(t => t.StartSession(It.IsAny<ClientSessionOptions>(), CancellationToken.None)).Returns(session.Object);
+
+        using IUnitOfWork<IClientSessionHandle> uow = new FakeDerivedUnitOfWork(client.Object, calls);
+
+        _ = uow.Scope;
+        uow.SaveChanges();
+
+        Assert.That(calls, Is.EqualTo(new[] { "Commit", "Dispose", "AfterSaveChanges" }));
+    }
+
+    [Test]
+    public void SaveChanges_WhenOverriddenAndCommitThrows_RunsAddedBehaviorOnlyAfterRetrySucceeds()
+    {
+        var calls = new List<String>();
+        var session = new Mock<IClientSessionHandle>();
+        var client = new Mock<IMongoClient>();
+
+        session.SetupSequence(t => t.IsInTransaction).Returns(true).Returns(false);
+        session.SetupSequence(t => t.CommitTransaction(It.IsAny<CancellationToken>())).Throws(new TimeoutException()).Pass();
+        client.Setup(t => t.StartSession(It.IsAny<ClientSessionOptions>(), CancellationToken.None)).Returns(session.Object);
+
+        using IUnitOfWork<IClientSessionHandle> uow = new FakeDerivedUnitOfWork(client.Object, calls);
+
+        _ = uow.Scope;
+
+        Assert.Throws<TimeoutException>(() => uow.SaveChanges());
+        Assert.That(calls, Is.Empty);
+
+        uow.SaveChanges();
+
+        session.Verify(t => t.CommitTransaction(It.IsAny<CancellationToken>()), Times.Exactly(2));
+        Assert.That(calls, Is.EqualTo(new[] { "AfterSaveChanges" }));
+    }
+
+    [Test]
+    public async Task SaveChanges_WithCancellationToken_WhenOverridden_RunsAddedBehaviorAfterCommit()
+    {
+        var calls = new List<String>();
+        var session = new Mock<IClientSessionHandle>();
+        var client = new Mock<IMongoClient>();
+
+        session.Setup(t => t.IsInTransaction).Returns(true);
+        session.Setup(t => t.CommitTransactionAsync(It.IsAny<CancellationToken>())).Callback(() => calls.Add("CommitAsync")).Returns(Task.CompletedTask);
+        session.Setup(t => t.Dispose()).Callback(() => calls.Add("Dispose"));
+        client.Setup(t => t.StartSession(It.IsAny<ClientSessionOptions>(), CancellationToken.None)).Returns(session.Object);
+
+        using IUnitOfWork<IClientSessionHandle> uow = new FakeDerivedUnitOfWork(client.Object, calls);
+
+        _ = uow.Scope;
+        await uow.SaveChanges(CancellationToken.None);
+
+        Assert.That(calls, Is.EqualTo(new[] { "CommitAsync", "Dispose", "AfterSaveChangesAsync" }));
+    }
+
+    [Test]
+    public async Task SaveChanges_WithCancellationToken_WhenOverriddenAndCommitThrows_RunsAddedBehaviorOnlyAfterRetrySucceeds()
+    {
+        var calls = new List<String>();
+        var session = new Mock<IClientSessionHandle>();
+        var client = new Mock<IMongoClient>();
+
+        session.SetupSequence(t => t.IsInTransaction).Returns(true).Returns(false);
+        session.SetupSequence(t => t.CommitTransactionAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException()).Returns(Task.CompletedTask);
+        client.Setup(t => t.StartSession(It.IsAny<ClientSessionOptions>(), CancellationToken.None)).Returns(session.Object);
+
+        using IUnitOfWork<IClientSessionHandle> uow = new FakeDerivedUnitOfWork(client.Object, calls);
+
+        _ = uow.Scope;
+
+        await Assert.ThrowsAsync<TimeoutException>(() => uow.SaveChanges(CancellationToken.None));
+        Assert.That(calls, Is.Empty);
+
+        await uow.SaveChanges(CancellationToken.None);
+
+        session.Verify(t => t.CommitTransactionAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+        Assert.That(calls, Is.EqualTo(new[] { "AfterSaveChangesAsync" }));
     }
 
     [Test]

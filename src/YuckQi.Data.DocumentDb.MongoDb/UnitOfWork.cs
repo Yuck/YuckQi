@@ -74,7 +74,7 @@ public class UnitOfWork : IUnitOfWork<IClientSessionHandle>
         }
     }
 
-    public void SaveChanges()
+    public virtual void SaveChanges()
     {
         var session = BeginCommit(out var isRetry);
         if (session is null)
@@ -95,7 +95,7 @@ public class UnitOfWork : IUnitOfWork<IClientSessionHandle>
         EndCommit(session);
     }
 
-    public async Task SaveChanges(CancellationToken cancellationToken)
+    public virtual async Task SaveChanges(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 

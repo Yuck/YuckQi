@@ -1,5 +1,6 @@
 using System.Data;
 using NUnit.Framework;
+using YuckQi.Data.Abstract.Interfaces;
 using YuckQi.Data.Sql;
 
 namespace YuckQi.Data.UnitTests.Sql;
@@ -242,6 +243,41 @@ public class UnitOfWorkTests
     }
 
     [Test]
+    public void SaveChanges_WhenOverridden_RunsAddedBehaviorAfterCommit()
+    {
+        var connection = new FakeDbConnection();
+        using IUnitOfWork<FakeDbTransaction> uow = new FakeDerivedUnitOfWork<FakeDbTransaction, FakeDbConnection>(connection, connection.Calls);
+
+        _ = uow.Scope;
+        uow.SaveChanges();
+
+        Assert.That(connection.Calls, Is.EqualTo(new[] { "Open", "Begin:ReadCommitted", "Commit", "Dispose:Transaction", "AfterSaveChanges" }));
+    }
+
+    [Test]
+    public void SaveChanges_WhenOverriddenAndCommitThrows_DoesNotRunAddedBehavior()
+    {
+        var connection = new FakeDbConnection { CommitFailure = new FakeDbException("Commit failed.") };
+        using IUnitOfWork<FakeDbTransaction> uow = new FakeDerivedUnitOfWork<FakeDbTransaction, FakeDbConnection>(connection, connection.Calls);
+
+        _ = uow.Scope;
+
+        Assert.Throws<FakeDbException>(() => uow.SaveChanges());
+        Assert.That(connection.Calls, Is.EqualTo(new[] { "Open", "Begin:ReadCommitted", "Commit", "Dispose:Transaction" }));
+    }
+
+    [Test]
+    public void SaveChanges_WhenOverriddenWithoutScope_RunsAddedBehaviorOnly()
+    {
+        var connection = new FakeDbConnection();
+        using IUnitOfWork<FakeDbTransaction> uow = new FakeDerivedUnitOfWork<FakeDbTransaction, FakeDbConnection>(connection, connection.Calls);
+
+        uow.SaveChanges();
+
+        Assert.That(connection.Calls, Is.EqualTo(new[] { "AfterSaveChanges" }));
+    }
+
+    [Test]
     public async Task SaveChanges_WithCancellationToken_CommitsAsynchronously()
     {
         var connection = new FakeAsyncDbConnection();
@@ -273,6 +309,41 @@ public class UnitOfWorkTests
         await Assert.ThrowsAsync<FakeDbException>(() => uow.SaveChanges(CancellationToken.None));
         Assert.That(connection.Calls, Is.EqualTo(new[] { "Open", "Begin", "CommitAsync", "DisposeAsync:Transaction" }));
         Assert.That(uow.Scope, Is.Not.SameAs(first));
+    }
+
+    [Test]
+    public async Task SaveChanges_WithCancellationToken_WhenOverridden_RunsAddedBehaviorAfterCommit()
+    {
+        var connection = new FakeAsyncDbConnection();
+        using IUnitOfWork<FakeAsyncDbTransaction> uow = new FakeDerivedUnitOfWork<FakeAsyncDbTransaction, FakeAsyncDbConnection>(connection, connection.Calls);
+
+        _ = uow.Scope;
+        await uow.SaveChanges(CancellationToken.None);
+
+        Assert.That(connection.Calls, Is.EqualTo(new[] { "Open", "Begin", "CommitAsync", "DisposeAsync:Transaction", "AfterSaveChangesAsync" }));
+    }
+
+    [Test]
+    public async Task SaveChanges_WithCancellationToken_WhenOverriddenAndCommitThrows_DoesNotRunAddedBehavior()
+    {
+        var connection = new FakeAsyncDbConnection { CommitFailure = new FakeDbException("Commit failed.") };
+        using IUnitOfWork<FakeAsyncDbTransaction> uow = new FakeDerivedUnitOfWork<FakeAsyncDbTransaction, FakeAsyncDbConnection>(connection, connection.Calls);
+
+        _ = uow.Scope;
+
+        await Assert.ThrowsAsync<FakeDbException>(() => uow.SaveChanges(CancellationToken.None));
+        Assert.That(connection.Calls, Is.EqualTo(new[] { "Open", "Begin", "CommitAsync", "DisposeAsync:Transaction" }));
+    }
+
+    [Test]
+    public async Task SaveChanges_WithCancellationToken_WhenOverriddenWithoutScope_RunsAddedBehaviorOnly()
+    {
+        var connection = new FakeAsyncDbConnection();
+        using IUnitOfWork<FakeAsyncDbTransaction> uow = new FakeDerivedUnitOfWork<FakeAsyncDbTransaction, FakeAsyncDbConnection>(connection, connection.Calls);
+
+        await uow.SaveChanges(CancellationToken.None);
+
+        Assert.That(connection.Calls, Is.EqualTo(new[] { "AfterSaveChangesAsync" }));
     }
 
     [Test]
